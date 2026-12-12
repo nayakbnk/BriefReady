@@ -9,6 +9,8 @@ import Badge from '../common/Badge'
 import Button from '../common/Button'
 import EvidenceQuote from '../common/EvidenceQuote'
 
+const MAX_REQUIREMENT_EDIT_LENGTH = 2000
+
 const categories: AnalysisCategory[] = [
   'functional',
   'non-functional',
@@ -77,6 +79,12 @@ export default function InteractiveFindingCard({
       setErrorMessage('Requirement description must not be empty.')
       return
     }
+    if (trimmed.length > MAX_REQUIREMENT_EDIT_LENGTH) {
+      setErrorMessage(
+        `Requirement description must not exceed ${MAX_REQUIREMENT_EDIT_LENGTH.toLocaleString()} characters.`,
+      )
+      return
+    }
     onSaveConfirmedEdit(requirement.id, trimmed, draftCategory)
     setIsEditing(false)
     setErrorMessage(null)
@@ -86,6 +94,12 @@ export default function InteractiveFindingCard({
     const trimmedText = draftText.trim()
     if (!trimmedText) {
       setErrorMessage('Requirement description must not be empty.')
+      return
+    }
+    if (trimmedText.length > MAX_REQUIREMENT_EDIT_LENGTH) {
+      setErrorMessage(
+        `Requirement description must not exceed ${MAX_REQUIREMENT_EDIT_LENGTH.toLocaleString()} characters.`,
+      )
       return
     }
     if (promote && !draftAnswer.trim()) {

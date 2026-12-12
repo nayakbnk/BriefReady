@@ -199,10 +199,16 @@ function SessionSeed({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
-function renderWorkspace(initialPath = '/results') {
+function renderWorkspace(
+  initialPath = '/results',
+  initialState?: { analysis: ProjectAnalysis },
+) {
+  const initialEntry = initialState
+    ? { pathname: initialPath, state: initialState }
+    : initialPath
   return render(
     <BriefSessionProvider>
-      <MemoryRouter initialEntries={[initialPath]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <nav>
           <Link to="/results">Results</Link>
           <Link to="/brief">Brief</Link>
@@ -438,5 +444,168 @@ describe('ResultsPage Phase 3 interactive traceability', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'No analysis available' })).toBeTruthy()
     })
+  })
+
+  it('clears stale location.state analysis when resetting session from ResultsPage', async () => {
+    const seededAnalysis = makeAnalysis()
+    renderWorkspace('/results', { analysis: seededAnalysis })
+    fireEvent.click(screen.getByRole('button', { name: 'Seed session' }))
+
+    expect(screen.getByText('Build a website for customer orders.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset session' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'No analysis available' })).toBeTruthy()
+    })
+  })
+
+  it('rejects confirmed requirement edits exceeding 2,000 characters without mutating session state', () => {
+    renderWorkspace('/results')
+    fireEvent.click(screen.getByRole('button', { name: 'Seed session' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit requirement REQ-001' }))
+    fireEvent.change(screen.getByLabelText('Edit description for REQ-001'), {
+      target: { value: 'a'.repeat(2001) },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(screen.getByRole('alert').textContent).toContain('2,000 characters')
+    expect(screen.queryByText('User edited')).toBeNull()
+    expect(screen.getByText('Build a website for customer orders.')).toBeTruthy()
+  })
+
+  it('keeps resolved clarification questions visible with answers when visiting /questions after resolving on /results', async () => {
+    const baselineQuestions = [
+      {
+        id: 'Q-001',
+        question: 'What measurable timeframe should “The interface should look modern and respond fast.” meet?',
+        priority: 'high' as const,
+        reason: 'Response-time targets are unclear.',
+        relatedRequirementId: 'UNC-001',
+        relatedField: null,
+        sourceType: 'unclear_requirement' as const,
+        evidence: ['The interface should look modern and respond fast.'],
+      },
+      {
+        id: 'Q-002',
+        question: 'What should the project specify for Order confirmation recipients?',
+        priority: 'medium' as const,
+        reason: 'The request does not state who receives order notifications.',
+        relatedRequirementId: null,
+        relatedField: 'Order confirmation recipients',
+        sourceType: 'missing_information' as const,
+        evidence: null,
+      },
+    ]
+    const questionsSpy = vi
+      .spyOn(artifactsApi, 'requestClarificationQuestions')
+      .mockResolvedValue({
+        success: true,
+        message: 'ok',
+        data: { questions: baselineQuestions },
+      })
+    vi.spyOn(api, 'resolveRequirementOrDecision')
+      .mockResolvedValueOnce({
+        success: true,
+        message: 'Evaluated.',
+        data: {
+          resolution: {
+            id: 'UNC-001',
+            targetType: 'unclear_requirement',
+            originalText: 'The interface should look modern and respond fast.',
+            currentText: 'Respond under 2 seconds using high-contrast cream UI.',
+            originalClassification: 'unclear',
+            currentClassification: 'confirmed',
+            verificationStatus: 'clarified_by_user',
+            promoted: true,
+            resolved: true,
+            userModified: true,
+            originalCategory: null,
+            currentCategory: 'performance',
+            sourceQuote: 'The interface should look modern and respond fast.',
+            clarificationAnswer: 'Respond under 2 seconds with WCAG AA contrast.',
+            reason: 'Clarification answer provides sufficient support.',
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        message: 'Evaluated.',
+        data: {
+          resolution: {
+            id: 'MIS-001',
+            targetType: 'missing_information',
+            originalText: 'Order confirmation recipients',
+            currentText: 'Order confirmation recipients',
+            originalClassification: 'missing',
+            currentClassification: 'resolved',
+            verificationStatus: 'clarified_by_user',
+            promoted: false,
+            resolved: true,
+            userModified: true,
+            originalCategory: null,
+            currentCategory: null,
+            sourceQuote: null,
+            clarificationAnswer: 'Store managers receive confirmation emails.',
+            reason: 'Missing decision recorded by user.',
+          },
+        },
+      })
+
+    function SeedWithoutQuestions({ children }: { children: React.ReactNode }) {
+      const { analysis, setAnalysis } = useBriefSession()
+      if (!analysis) {
+        return (
+          <button type="button" onClick={() => setAnalysis(sourceText, makeAnalysis())}>
+            Seed without questions
+          </button>
+        )
+      }
+      return <>{children}</>
+    }
+
+    render(
+      <BriefSessionProvider>
+        <MemoryRouter initialEntries={['/results']}>
+          <nav>
+            <Link to="/results">Results</Link>
+            <Link to="/questions">Questions</Link>
+          </nav>
+          <SeedWithoutQuestions>
+            <Routes>
+              <Route path="/results" element={<ResultsPage />} />
+              <Route path="/questions" element={<QuestionsPage />} />
+            </Routes>
+          </SeedWithoutQuestions>
+        </MemoryRouter>
+      </BriefSessionProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seed without questions' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit or resolve requirement UNC-001' }))
+    fireEvent.change(screen.getByLabelText('Clarification answer for UNC-001'), {
+      target: { value: 'Respond under 2 seconds with WCAG AA contrast.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & Promote' }))
+    expect(await screen.findByText('Clarified by user')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve decision MIS-001' }))
+    fireEvent.change(screen.getByLabelText('Decision answer for MIS-001'), {
+      target: { value: 'Store managers receive confirmation emails.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save decision' }))
+    expect(await screen.findByText('Decision resolved')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Questions' }))
+    expect(await screen.findByText('2 / 2 resolved (100%)')).toBeTruthy()
+    expect(questionsSpy).toHaveBeenCalledTimes(1)
+    expect(
+      (screen.getByRole('textbox', { name: 'Note for Q-001' }) as HTMLTextAreaElement).value,
+    ).toBe('Respond under 2 seconds with WCAG AA contrast.')
+    expect(
+      (screen.getByRole('textbox', { name: 'Note for Q-002' }) as HTMLTextAreaElement).value,
+    ).toBe('Store managers receive confirmation emails.')
+    expect(screen.getAllByText('Resolved')).toHaveLength(2)
   })
 })

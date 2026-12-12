@@ -251,3 +251,39 @@ def test_artifact_endpoints_never_promote_unclear_requirement_with_insufficient_
     assert [item["sourceId"] for item in brief["confirmedRequirements"]] == ["REQ-001"]
     assert [item["sourceId"] for item in brief["unclearRequirements"]] == ["UNC-001"]
     assert [item["sourceRequirementId"] for item in deliverables] == ["REQ-001"]
+
+
+def test_deliverables_and_questions_routes_return_400_on_schema_errors(client, monkeypatch):
+    from app.routes import deliverables_routes, questions_routes
+    from app.schemas.clarification_questions import ClarificationQuestionsSchemaError
+    from app.schemas.deliverables import DeliverablesSchemaError
+
+    def raise_deliverables_schema(*_args, **_kwargs):
+        raise DeliverablesSchemaError("invalid deliverables schema")
+
+    def raise_questions_schema(*_args, **_kwargs):
+        raise ClarificationQuestionsSchemaError("invalid questions schema")
+
+    monkeypatch.setattr(
+        deliverables_routes,
+        "generate_deliverables",
+        raise_deliverables_schema,
+    )
+    monkeypatch.setattr(
+        questions_routes,
+        "generate_clarification_questions",
+        raise_questions_schema,
+    )
+
+    payload = {
+        "projectDescription": sample_source(),
+        "analysis": sample_analysis(),
+    }
+
+    deliv_resp = client.post("/api/deliverables", json=payload)
+    assert deliv_resp.status_code == 400
+    assert deliv_resp.get_json()["errors"][0]["code"] == "INVALID_ANALYSIS"
+
+    quest_resp = client.post("/api/questions", json=payload)
+    assert quest_resp.status_code == 400
+    assert quest_resp.get_json()["errors"][0]["code"] == "INVALID_ANALYSIS"

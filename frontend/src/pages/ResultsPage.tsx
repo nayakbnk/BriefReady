@@ -1,6 +1,6 @@
 import { CircleCheck, CircleHelp, CircleMinus, RotateCcw } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import InteractiveFindingCard from '../components/analysis/InteractiveFindingCard'
 import Badge from '../components/common/Badge'
 import Button from '../components/common/Button'
@@ -399,6 +399,7 @@ function toSupplementalFindings(analysis: ProjectAnalysis): SupplementalFinding[
 
 export default function ResultsPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const {
     projectDescription,
     analysis: sessionAnalysis,
@@ -537,6 +538,7 @@ export default function ResultsPage() {
       return
     }
     resetSession()
+    navigate(location.pathname, { replace: true, state: null })
   }
 
   const supplementalTitles = [

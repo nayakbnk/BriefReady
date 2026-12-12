@@ -2,6 +2,7 @@ from typing import Tuple
 
 from flask import Blueprint, Response, request
 
+from app.schemas.deliverables import DeliverablesSchemaError
 from app.services.deliverables_service import generate_deliverables
 from app.services.requirement_resolution_service import ResolutionInputError
 from app.services.verified_analysis import VerifiedAnalysisInputError
@@ -32,7 +33,11 @@ def create_deliverables() -> Tuple[Response, int]:
             analysis,
             resolutions,
         )
-    except (VerifiedAnalysisInputError, ResolutionInputError):
+    except (
+        VerifiedAnalysisInputError,
+        ResolutionInputError,
+        DeliverablesSchemaError,
+    ):
         return error_response(
             "The supplied analysis is invalid or could not be verified.",
             code="INVALID_ANALYSIS",

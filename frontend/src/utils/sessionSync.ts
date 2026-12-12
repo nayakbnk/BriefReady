@@ -1,6 +1,8 @@
 import type {
   AnalysisResolutionsPayload,
   BriefItem,
+  ClarificationQuestionState,
+  ClientClarificationQuestion,
   DeliverableChecklistItem,
   ProjectAnalysis,
   ProjectBrief,
@@ -273,4 +275,38 @@ export function synchronizeDeliverables(
     nextGenerated,
     nextEdited: [...mergedGenerated, ...userAdded.map((item) => ({ ...item }))],
   }
+}
+
+export function resolveInitialQuestionStates(
+  questions: ClientClarificationQuestion[],
+  trackedRequirements: TrackedRequirement[],
+  trackedDecisions: TrackedDecision[],
+): Record<string, ClarificationQuestionState> {
+  const states: Record<string, ClarificationQuestionState> = {}
+  const reqById = new Map(trackedRequirements.map((req) => [req.id, req]))
+  const decByField = new Map(
+    trackedDecisions.map((dec) => [dec.field.trim().toLowerCase(), dec]),
+  )
+
+  for (const question of questions) {
+    if (question.relatedRequirementId) {
+      const req = reqById.get(question.relatedRequirementId)
+      if (req?.verificationStatus === 'clarified_by_user') {
+        states[question.id] = {
+          resolved: true,
+          note: req.clarificationAnswer ?? '',
+        }
+      }
+    }
+    if (question.relatedField && question.sourceType === 'missing_information') {
+      const dec = decByField.get(question.relatedField.trim().toLowerCase())
+      if (dec?.status === 'resolved') {
+        states[question.id] = {
+          resolved: true,
+          note: dec.answer,
+        }
+      }
+    }
+  }
+  return states
 }

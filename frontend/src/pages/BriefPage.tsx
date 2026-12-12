@@ -28,6 +28,7 @@ import type {
   BriefListField,
   ProjectBrief,
 } from '../types'
+import { resolveInitialQuestionStates } from '../utils/sessionSync'
 
 const listSections: Array<{
   field: BriefListField
@@ -309,6 +310,8 @@ export default function BriefPage() {
     editedDeliverables,
     generatedClarificationQuestions,
     clarificationQuestionStates,
+    trackedRequirements,
+    trackedDecisions,
     activeResolutions,
     hasUnsavedEdits,
     setGeneratedBrief,
@@ -464,13 +467,18 @@ export default function BriefPage() {
       }
 
       let exportQuestions = generatedClarificationQuestions
+      let effectiveQuestionStates = clarificationQuestionStates
       if (exportQuestions === null) {
         const response = await requestClarificationQuestions(
           projectDescription,
           analysis,
-          activeResolutions,
         )
         exportQuestions = response.data.questions
+        effectiveQuestionStates = resolveInitialQuestionStates(
+          exportQuestions,
+          trackedRequirements,
+          trackedDecisions,
+        )
         setGeneratedClarificationQuestions(exportQuestions)
       }
 
@@ -481,7 +489,7 @@ export default function BriefPage() {
         deliverables: exportDeliverables,
         questions: exportQuestions.map((question) => ({
             ...question,
-            ...(clarificationQuestionStates[question.id] ?? {
+            ...(effectiveQuestionStates[question.id] ?? {
               resolved: false,
               note: '',
             }),

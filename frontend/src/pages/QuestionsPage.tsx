@@ -32,7 +32,6 @@ export default function QuestionsPage() {
     analysis,
     generatedClarificationQuestions,
     clarificationQuestionStates,
-    activeResolutions,
     setGeneratedClarificationQuestions,
     updateClarificationQuestionState,
   } = useBriefSession()
@@ -46,7 +45,7 @@ export default function QuestionsPage() {
   )
   const generationKey =
     projectDescription && analysis
-      ? `${projectDescription}\u0000${JSON.stringify(analysis)}\u0000${JSON.stringify(activeResolutions ?? null)}`
+      ? `${projectDescription}\u0000${JSON.stringify(analysis)}`
       : null
 
   useEffect(() => {
@@ -62,7 +61,6 @@ export default function QuestionsPage() {
       pending = requestClarificationQuestions(
         projectDescription,
         analysis,
-        activeResolutions,
       ).then((response) => response.data.questions)
       requests.current.set(generationKey, pending)
     }
@@ -90,7 +88,6 @@ export default function QuestionsPage() {
       active = false
     }
   }, [
-    activeResolutions,
     analysis,
     generatedClarificationQuestions,
     generationKey,

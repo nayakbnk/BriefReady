@@ -26,6 +26,7 @@ import {
   buildTrackedDecisions,
   buildTrackedRequirements,
   hasActiveResolutions,
+  resolveInitialQuestionStates,
   synchronizeBrief,
   synchronizeDeliverables,
 } from '../utils/sessionSync'
@@ -298,31 +299,11 @@ export function BriefSessionProvider({ children }: { children: ReactNode }) {
         evidence: item.evidence ? [...item.evidence] : null,
       }))
       setGeneratedClarificationQuestionsValue(copied)
-      const initialStates: Record<string, ClarificationQuestionState> = {}
-      const reqById = new Map(trackedRequirementsRef.current.map((req) => [req.id, req]))
-      const decByField = new Map(
-        trackedDecisionsRef.current.map((dec) => [dec.field.trim().toLowerCase(), dec]),
+      const initialStates = resolveInitialQuestionStates(
+        copied,
+        trackedRequirementsRef.current,
+        trackedDecisionsRef.current,
       )
-      for (const question of copied) {
-        if (question.relatedRequirementId) {
-          const req = reqById.get(question.relatedRequirementId)
-          if (req?.verificationStatus === 'clarified_by_user') {
-            initialStates[question.id] = {
-              resolved: true,
-              note: req.clarificationAnswer ?? '',
-            }
-          }
-        }
-        if (question.relatedField && question.sourceType === 'missing_information') {
-          const dec = decByField.get(question.relatedField.trim().toLowerCase())
-          if (dec?.status === 'resolved') {
-            initialStates[question.id] = {
-              resolved: true,
-              note: dec.answer,
-            }
-          }
-        }
-      }
       setClarificationQuestionStates(initialStates)
     },
     [],
@@ -336,7 +317,7 @@ export function BriefSessionProvider({ children }: { children: ReactNode }) {
       )
       if (!original) return
       const trimmed = text.trim()
-      if (!trimmed) return
+      if (!trimmed || trimmed.length > 2000) return
 
       const nextOverrides = { ...requirementOverrides }
       if (trimmed === original.requirement && category === original.category) {

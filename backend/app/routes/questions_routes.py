@@ -2,6 +2,7 @@ from typing import Tuple
 
 from flask import Blueprint, Response, request
 
+from app.schemas.clarification_questions import ClarificationQuestionsSchemaError
 from app.services.clarification_service import generate_clarification_questions
 from app.services.requirement_resolution_service import ResolutionInputError
 from app.services.verified_analysis import VerifiedAnalysisInputError
@@ -32,7 +33,11 @@ def create_clarification_questions() -> Tuple[Response, int]:
             analysis,
             resolutions,
         )
-    except (VerifiedAnalysisInputError, ResolutionInputError):
+    except (
+        VerifiedAnalysisInputError,
+        ResolutionInputError,
+        ClarificationQuestionsSchemaError,
+    ):
         return error_response(
             "The supplied analysis is invalid or could not be verified.",
             code="INVALID_ANALYSIS",
