@@ -122,3 +122,33 @@ def test_analysis_service_does_not_return_untrusted_provider_content_in_errors(m
         )
 
     assert provider_content not in error.value.message
+
+
+def test_analysis_service_unwraps_fenced_json_and_rejects_malformed_fenced_json(
+    monkeypatch,
+):
+    fenced_valid = f"```json\n{json.dumps(valid_analysis())}\n```"
+    monkeypatch.setattr(
+        analysis_service,
+        "request_json_completion",
+        lambda *_args: fenced_valid,
+    )
+
+    result = analysis_service.analyze_project_description(
+        "A sufficiently long project description.",
+        {},
+    )
+    assert result["projectOverview"] == valid_analysis()["projectOverview"]
+
+    monkeypatch.setattr(
+        analysis_service,
+        "request_json_completion",
+        lambda *_args: "```json\n{not valid json}\n```",
+    )
+    with pytest.raises(LLMServiceError) as error:
+        analysis_service.analyze_project_description(
+            "A sufficiently long project description.",
+            {},
+        )
+    assert error.value.code == "LLM_INVALID_JSON"
+    assert error.value.status_code == 502

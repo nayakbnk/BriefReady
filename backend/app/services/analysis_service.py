@@ -15,6 +15,15 @@ from app.services.llm_service import request_json_completion
 from app.validators.evidence_verifier import verify_analysis_response
 
 
+def _strip_json_code_fence(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        if len(lines) >= 2 and lines[0].startswith("```") and lines[-1].strip() == "```":
+            return "\n".join(lines[1:-1]).strip()
+    return stripped
+
+
 def analyze_project_description(
     project_description: str,
     config: Mapping[str, Any],
@@ -31,8 +40,9 @@ def analyze_project_description(
             502,
         )
 
+    cleaned_response = _strip_json_code_fence(response_text)
     try:
-        parsed_response = json.loads(response_text)
+        parsed_response = json.loads(cleaned_response)
     except (JSONDecodeError, TypeError) as error:
         raise LLMServiceError(
             "The LLM provider returned malformed JSON. Please try again.",

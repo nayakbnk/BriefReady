@@ -8,6 +8,7 @@ from app.schemas.analysis_response import (
     EvidenceVerification,
     LLMAnalysisResponse,
     RequirementCategory,
+    RequirementRelationship,
     RequirementStatus,
     UnverifiedSourceType,
     UnverifiedRequirement,
@@ -19,7 +20,16 @@ from app.validators.contradiction_analyzer import (
 )
 from app.validators.evidence_matcher import EvidenceMatch, MatchType, match_evidence
 
-_WORD_PATTERN = re.compile(r"[^\W_]+(?:[+#]+)?", re.UNICODE)
+_WORD_PATTERN = re.compile(
+    r"\d+(?:,\d{3})*(?:\.\d+)?|[^\W_]+(?:[+#]+)?",
+    re.UNICODE,
+)
+_NUMBER_PATTERN = re.compile(r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*([km])?\b", re.IGNORECASE)
+_DEPENDENCY_CUE_PATTERN = re.compile(
+    r"\b(?:if|when|once|after|before|until|unless|depends?\s+on|requires?|"
+    r"prerequisite|based\s+on|first|then|blocked\s+by)\b",
+    re.IGNORECASE,
+)
 _STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "been", "being", "but", "by",
     "for", "from", "in", "into", "is", "it", "of", "on", "or", "our", "the",
@@ -30,12 +40,46 @@ _MODAL_WORDS = {
     "please", "require", "required", "requires", "shall", "should", "want",
     "wanted", "wants", "will", "would",
 }
-_REQUEST_CUES = {
-    "add", "build", "create", "develop", "include", "make", "provide",
-    "request", "requests", "support", "supports", "use", "uses", "want",
-    "wants", "need", "needs", "require", "requires", "must", "should",
-    "will", "please", "deliver", "deliverable", "have", "has", "contain",
-    "contains", "offer", "offers",
+_FRAMING_WORDS = {
+    "allow", "allows", "allowed",
+    "capability", "capabilities",
+    "enable", "enables", "enabled",
+    "feature", "features",
+    "functionality",
+    "include", "includes", "included", "including",
+    "provide", "provides", "provided", "providing",
+    "request", "requests", "requested", "requesting",
+    "support", "supports", "supported", "supporting",
+}
+_MORPHOLOGY_MAP = {
+    "authentication": "authenticate",
+    "auth": "authenticate",
+    "booking": "book",
+    "bookings": "book",
+    "built": "build",
+    "configuration": "configure",
+    "creation": "create",
+    "deletion": "delete",
+    "deployment": "deploy",
+    "development": "develop",
+    "documentation": "document",
+    "integration": "integrate",
+    "integrations": "integrate",
+    "management": "manage",
+    "notification": "notify",
+    "notifications": "notify",
+    "paid": "pay",
+    "payment": "pay",
+    "payments": "pay",
+    "registration": "register",
+    "registrations": "register",
+    "sent": "send",
+    "submission": "submit",
+    "submissions": "submit",
+    "validation": "validate",
+    "verification": "verify",
+    "written": "write",
+    "wrote": "write",
 }
 _NEGATION_PATTERN = re.compile(
     r"\b(?:not|no|never|without|cannot|can't|can’t|don't|don’t|doesn't|doesn’t|"
@@ -45,13 +89,20 @@ _NEGATION_PATTERN = re.compile(
 _VAGUE_PATTERNS = (
     re.compile(r"\bmodern\b", re.IGNORECASE),
     re.compile(r"\bprofessional\b", re.IGNORECASE),
-    re.compile(r"\bquick(?:ly)?\b|\bfast\b|\bsoon\b|\basap\b", re.IGNORECASE),
+    re.compile(r"\bquick(?:ly)?\b|\bfast\b|\bsoon\b|\basap\b|\burgent\b", re.IGNORECASE),
     re.compile(r"\beasy(?:\s+to\s+use)?\b|\beasily\b", re.IGNORECASE),
     re.compile(r"\buser[\s-]+friendly\b", re.IGNORECASE),
     re.compile(r"\bintuitive\b|\bsimple\b|\bbeautiful\b|\bclean\b", re.IGNORECASE),
-    re.compile(r"\bseamless\b|\brobust\b|\bscalable\b|\befficient\b", re.IGNORECASE),
+    re.compile(r"\bseamless\b|\brobust\b|\bscalable\b|\befficient\b|\bflexible\b", re.IGNORECASE),
     re.compile(r"\bsecure\b|\bresponsive\b|\bhigh[\s-]+quality\b", re.IGNORECASE),
 )
+_GENERIC_RELATIONSHIP_WORDS = {
+    "website", "site", "web", "app", "application", "system", "software",
+    "platform", "project", "business", "feature", "features", "service",
+    "services", "page", "pages", "data", "user", "users", "client",
+    "clarification", "missing", "detail", "details", "information",
+    "criteria", "value", "specific", "measurable", "wording",
+}
 _FIELD_ALIASES = {
     "target audience": (
         "customers", "visitors", "clientele",
@@ -91,19 +142,90 @@ def _meaningful_words(text: str) -> Set[str]:
     return _words(text) - _STOP_WORDS - _MODAL_WORDS
 
 
+def _token_variants(word: str) -> Set[str]:
+    """Return conservative morphological variants for lexical grounding."""
+    if re.fullmatch(r"\d+(?:,\d{3})*(?:\.\d+)?", word):
+        return {word.replace(",", "")}
+
+    variants = {word}
+    mapped = _MORPHOLOGY_MAP.get(word)
+    if mapped:
+        variants.add(mapped)
+        return variants
+
+    base = word
+    if len(base) > 4 and base.endswith("ies"):
+        base = f"{base[:-3]}y"
+        variants.add(base)
+    elif len(base) > 4 and re.search(r"(?:ch|sh|x|s|z)es$", base):
+        base = base[:-2]
+        variants.add(base)
+    elif len(base) >= 4 and base.endswith("s") and not base.endswith(("ss", "us", "is")):
+        base = base[:-1]
+        variants.add(base)
+
+    for suffix in ("ing", "ed"):
+        if len(base) >= len(suffix) + 3 and base.endswith(suffix):
+            stem = base[: -len(suffix)]
+            variants.add(stem)
+            variants.add(f"{stem}e")
+            if len(stem) >= 3 and stem[-1] == stem[-2]:
+                variants.add(stem[:-1])
+
+    return variants
+
+
+def _normalized_numbers(text: str) -> Set[str]:
+    numbers: Set[str] = set()
+    for match in _NUMBER_PATTERN.finditer(text):
+        raw_num = match.group(1).replace(",", "")
+        multiplier = (match.group(2) or "").casefold()
+        if multiplier in {"k", "m"}:
+            try:
+                factor = 1_000 if multiplier == "k" else 1_000_000
+                scaled = float(raw_num) * factor
+                numbers.add(str(int(scaled)) if scaled.is_integer() else str(scaled))
+            except ValueError:
+                numbers.add(raw_num)
+        else:
+            numbers.add(raw_num)
+    return numbers
+
+
+def _expanded_word_variants(text: str) -> Set[str]:
+    variants: Set[str] = set()
+    for word in _words(text):
+        variants.update(_token_variants(word))
+    for part in re.findall(r"[a-z0-9]+", text.casefold()):
+        variants.update(_token_variants(part))
+    variants.update(_normalized_numbers(text))
+    return variants
+
+
 def _interpretation_is_supported(requirement: str, evidence: str) -> bool:
-    requirement_words = _meaningful_words(requirement)
-    evidence_words = _words(evidence)
-    if not requirement_words or not requirement_words.issubset(evidence_words):
+    if bool(_NEGATION_PATTERN.search(requirement)) != bool(_NEGATION_PATTERN.search(evidence)):
         return False
 
-    if bool(_NEGATION_PATTERN.search(requirement)) != bool(_NEGATION_PATTERN.search(evidence)):
+    req_numbers = _normalized_numbers(requirement)
+    ev_numbers = _normalized_numbers(evidence)
+    if not req_numbers.issubset(ev_numbers):
         return False
 
     if match_evidence(evidence, requirement).quote_found:
         return True
 
-    return bool(_words(evidence) & _REQUEST_CUES)
+    raw_requirement_words = _meaningful_words(requirement)
+    if not raw_requirement_words:
+        return False
+
+    core_requirement_words = raw_requirement_words - _FRAMING_WORDS
+    target_words = core_requirement_words or raw_requirement_words
+    evidence_variants = _expanded_word_variants(evidence)
+
+    return all(
+        bool(_token_variants(word) & evidence_variants)
+        for word in target_words
+    )
 
 
 def _vague_word(requirement: str, evidence: str) -> Optional[str]:
@@ -112,6 +234,41 @@ def _vague_word(requirement: str, evidence: str) -> Optional[str]:
         if match:
             return match.group(0)
     return None
+
+
+def _vague_guidance(vague_word: str) -> str:
+    term = vague_word.casefold()
+    if any(word in term for word in ("modern", "professional", "beautiful", "clean")):
+        return (
+            f"Clarify visual style guidelines, layout references, or brand standards "
+            f"rather than relying on '{vague_word}'."
+        )
+    if any(word in term for word in ("quick", "fast", "soon", "asap", "urgent")):
+        return (
+            f"Clarify whether '{vague_word}' refers to a target delivery date or "
+            f"measurable response and load-time targets."
+        )
+    if any(word in term for word in ("user", "easy", "intuitive", "simple")):
+        return (
+            f"Clarify which user workflows, onboarding steps, or accessibility criteria "
+            f"define '{vague_word}'."
+        )
+    if "secure" in term:
+        return (
+            f"Clarify required authentication methods, access controls, encryption, or "
+            f"compliance standards instead of leaving '{vague_word}' unspecified."
+        )
+    if any(
+        word in term
+        for word in ("scalable", "robust", "seamless", "efficient", "responsive", "quality", "flexible")
+    ):
+        return (
+            f"Clarify expected traffic/data volume, supported devices, or measurable "
+            f"service-level targets for '{vague_word}'."
+        )
+    return (
+        f"Clarify specific, measurable acceptance criteria rather than relying on '{vague_word}'."
+    )
 
 
 def _verification(
@@ -191,6 +348,11 @@ def _verify_requirement(
         requirement,
         match.matched_evidence,
     )
+    if not interpretation_supported and source_section == "unclear":
+        interpretation_supported = _unclear_field_reference(
+            match.matched_evidence,
+            requirement,
+        ).quote_found
     if not interpretation_supported:
         reason = (
             "The quotation exists in the source, but its wording does not sufficiently "
@@ -214,7 +376,7 @@ def _verify_requirement(
         reason = (
             item.get("reason")
             if source_section == "unclear"
-            else f"The wording '{vague_word}' is subjective or lacks measurable criteria."
+            else _vague_guidance(vague_word)
         )
         status: RequirementStatus = "unclear"
         verified_item = {
@@ -426,7 +588,7 @@ def _verify_evidence_item(
     vague_word = _vague_word(claim, match.matched_evidence)
     status: RequirementStatus = "unclear" if vague_word else "confirmed"
     reason = (
-        f"The source contains subjective wording ('{vague_word}') without measurable criteria."
+        _vague_guidance(vague_word)
         if vague_word
         else "The quotation is traceable to the original request and supports the claim's key terms."
     )
@@ -474,6 +636,156 @@ def _unverified_contradiction(
     )
 
 
+def _relationship_domain_tokens(text: str) -> Set[str]:
+    words = _meaningful_words(text) - _FRAMING_WORDS - _GENERIC_RELATIONSHIP_WORDS
+    tokens: Set[str] = set()
+    for word in words:
+        tokens.update(_token_variants(word))
+    return tokens - _GENERIC_RELATIONSHIP_WORDS
+
+
+def _verify_relationships(
+    original_text: str,
+    llm_relationships: Any,
+    confirmed_requirements: List[Dict[str, Any]],
+    unclear_requirements: List[Dict[str, Any]],
+    missing_information: List[Dict[str, Any]],
+    verified_supplementary: Dict[str, List[Dict[str, Any]]],
+) -> List[RequirementRelationship]:
+    valid_ids: Set[str] = set()
+    unresolved_ids: Set[str] = set()
+
+    for item in confirmed_requirements:
+        valid_ids.add(item["id"])
+    for item in unclear_requirements:
+        valid_ids.add(item["id"])
+        unresolved_ids.add(item["id"])
+    for item in missing_information:
+        valid_ids.add(item["id"])
+        unresolved_ids.add(item["id"])
+    for section_items in verified_supplementary.values():
+        for item in section_items:
+            valid_ids.add(item["id"])
+            if item.get("status") == "unclear":
+                unresolved_ids.add(item["id"])
+
+    verified: List[RequirementRelationship] = []
+    seen_edges: Set[Tuple[str, str, str]] = set()
+
+    if isinstance(llm_relationships, list):
+        for raw_rel in llm_relationships:
+            source_id = raw_rel["sourceId"]
+            target_id = raw_rel["targetId"]
+            rel_type = raw_rel["type"]
+            if source_id not in valid_ids or target_id not in valid_ids or source_id == target_id:
+                continue
+            if rel_type == "blocked_by_unresolved" and target_id not in unresolved_ids:
+                continue
+
+            edge_key = (source_id, target_id, rel_type)
+            if edge_key in seen_edges:
+                continue
+
+            evidence = raw_rel.get("evidence")
+            if isinstance(evidence, str) and evidence.strip():
+                match = match_evidence(original_text, evidence)
+                if not match.quote_found or match.matched_evidence is None:
+                    continue
+            else:
+                match = EvidenceMatch(False, "none", None)
+
+            has_cue = bool(
+                match.matched_evidence and _DEPENDENCY_CUE_PATTERN.search(match.matched_evidence)
+            )
+            if raw_rel["certainty"] == "explicit" and match.quote_found and match.matched_evidence:
+                if rel_type in {"depends_on", "prerequisite_for", "blocked_by_unresolved"} and not has_cue:
+                    certainty = "uncertain"
+                    status = "uncertain"
+                    verification_status: RequirementStatus = "unverified"
+                    interpretation_supported = False
+                    reason = (
+                        "The source quotation exists, but it does not contain explicit dependency "
+                        "or conditional wording; relationship certainty is marked uncertain."
+                    )
+                else:
+                    certainty = "explicit"
+                    status = "confirmed"
+                    verification_status = "confirmed"
+                    interpretation_supported = True
+                    reason = "The relationship is supported by an explicit source quotation."
+            else:
+                certainty = "uncertain"
+                status = "uncertain"
+                verification_status = "unverified"
+                interpretation_supported = False
+                reason = "This relationship is uncertain and requires confirmation with the client."
+
+            seen_edges.add(edge_key)
+            verified.append(
+                {
+                    "id": f"REL-{len(verified) + 1:03d}",
+                    "sourceId": source_id,
+                    "targetId": target_id,
+                    "type": rel_type,
+                    "description": raw_rel["description"],
+                    "certainty": certainty,
+                    "evidence": match.matched_evidence,
+                    "status": status,
+                    "verification": _verification(
+                        match,
+                        verification_status,
+                        interpretation_supported,
+                        reason,
+                    ),
+                }
+            )
+
+    unresolved_candidates = [
+        *(
+            (item["id"], item["requirement"], _relationship_domain_tokens(item["requirement"]))
+            for item in unclear_requirements
+        ),
+        *(
+            (item["id"], item["field"], _relationship_domain_tokens(item["field"]))
+            for item in missing_information
+        ),
+    ]
+    for req in confirmed_requirements:
+        req_tokens = _relationship_domain_tokens(req["requirement"])
+        if not req_tokens:
+            continue
+        for target_id, target_label, target_tokens in unresolved_candidates:
+            shared = req_tokens & target_tokens
+            if not shared:
+                continue
+            edge_key = (req["id"], target_id, "blocked_by_unresolved")
+            if edge_key in seen_edges:
+                continue
+            seen_edges.add(edge_key)
+            verified.append(
+                {
+                    "id": f"REL-{len(verified) + 1:03d}",
+                    "sourceId": req["id"],
+                    "targetId": target_id,
+                    "type": "blocked_by_unresolved",
+                    "description": (
+                        f"'{req['requirement']}' may depend on resolving '{target_label}'."
+                    ),
+                    "certainty": "uncertain",
+                    "evidence": None,
+                    "status": "uncertain",
+                    "verification": _verification(
+                        EvidenceMatch(False, "none", None),
+                        "unverified",
+                        False,
+                        "Both items reference the same topic, so this requirement may depend on an unresolved decision.",
+                    ),
+                }
+            )
+
+    return verified
+
+
 def verify_analysis_response(
     original_text: str,
     llm_response: Any,
@@ -486,6 +798,18 @@ def verify_analysis_response(
     unverified: List[UnverifiedRequirement] = []
     confirmed_requirements = []
     unclear_requirements = []
+    explicit_unclear_ids = {item["id"] for item in analysis["unclearRequirements"]}
+    next_unclear_number = 1
+
+    def next_unclear_id() -> str:
+        nonlocal next_unclear_number
+        while f"UNC-{next_unclear_number:03d}" in explicit_unclear_ids:
+            next_unclear_number += 1
+        assigned = f"UNC-{next_unclear_number:03d}"
+        explicit_unclear_ids.add(assigned)
+        next_unclear_number += 1
+        return assigned
+
     for section, items in (
         ("confirmed", analysis["confirmedRequirements"]),
         ("unclear", analysis["unclearRequirements"]),
@@ -500,11 +824,11 @@ def verify_analysis_response(
             if confirmed:
                 confirmed_requirements.append(confirmed)
             if unclear:
+                if section == "confirmed" and not unclear["id"].startswith("UNC-"):
+                    unclear["id"] = next_unclear_id()
                 unclear_requirements.append(unclear)
 
     missing_information = []
-    unclear_ids = {item["id"] for item in unclear_requirements}
-    next_unclear_number = 1
     for item in analysis["missingInformation"]:
         verified_missing, unclear_field = _verify_missing_information(
             original_text,
@@ -514,11 +838,7 @@ def verify_analysis_response(
         if verified_missing:
             missing_information.append(verified_missing)
         if unclear_field:
-            while f"UNC-{next_unclear_number:03d}" in unclear_ids:
-                next_unclear_number += 1
-            unclear_field["id"] = f"UNC-{next_unclear_number:03d}"
-            unclear_ids.add(unclear_field["id"])
-            next_unclear_number += 1
+            unclear_field["id"] = next_unclear_id()
             unclear_requirements.append(unclear_field)
 
     verified_supplementary = {}
@@ -569,6 +889,15 @@ def verify_analysis_response(
             "reason": contradiction["reason"],
         }
 
+    relationships = _verify_relationships(
+        original_text,
+        analysis.get("requirementRelationships", []),
+        confirmed_requirements,
+        unclear_requirements,
+        missing_information,
+        verified_supplementary,
+    )
+
     response = {
         "projectOverview": analysis["projectOverview"],
         "confirmedRequirements": confirmed_requirements,
@@ -578,5 +907,6 @@ def verify_analysis_response(
         "contradictions": contradictions,
         **verified_supplementary,
         "clarificationQuestions": analysis["clarificationQuestions"],
+        "requirementRelationships": relationships,
     }
     return cast(AnalysisResponse, response)

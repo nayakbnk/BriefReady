@@ -91,3 +91,28 @@ def test_local_loopback_http_is_allowed_for_compatible_development_services(monk
     provider_options = create_llm_provider(settings)
 
     assert provider_options["base_url"] == "http://localhost:1234/v1"
+
+
+def test_gemini_provider_is_selected_without_requiring_base_url(monkeypatch):
+    settings = {
+        "LLM_PROVIDER": "gemini",
+        "LLM_API_KEY": "test-key-not-used",
+        "LLM_MODEL": "gemini-2.5-flash",
+        "LLM_BASE_URL": "",
+        "LLM_TIMEOUT_SECONDS": "45",
+    }
+
+    from app.services import llm_service
+
+    monkeypatch.setattr(
+        llm_service,
+        "GeminiProvider",
+        lambda **options: options,
+    )
+    provider_options = create_llm_provider(settings)
+
+    assert provider_options == {
+        "api_key": "test-key-not-used",
+        "model": "gemini-2.5-flash",
+        "timeout": 45.0,
+    }

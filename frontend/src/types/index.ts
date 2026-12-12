@@ -141,6 +141,26 @@ export type ClarificationQuestion = {
   reason: string
 }
 
+export type RelationshipType =
+  | 'depends_on'
+  | 'prerequisite_for'
+  | 'related_to'
+  | 'blocked_by_unresolved'
+
+export type RelationshipCertainty = 'explicit' | 'uncertain'
+
+export type RequirementRelationship = {
+  id: string
+  sourceId: string
+  targetId: string
+  type: RelationshipType
+  description: string
+  certainty: RelationshipCertainty
+  evidence: string | null
+  status: 'confirmed' | 'uncertain'
+  verification: EvidenceVerification
+}
+
 export type ProjectAnalysis = {
   projectOverview: string
   confirmedRequirements: ConfirmedRequirement[]
@@ -153,6 +173,7 @@ export type ProjectAnalysis = {
   responsibilities: AnalysisResponsibility[]
   potentialDeliverables: PotentialDeliverable[]
   clarificationQuestions: ClarificationQuestion[]
+  requirementRelationships?: RequirementRelationship[]
 }
 
 export type AnalyzeRequestResponse = {
@@ -282,6 +303,7 @@ export type ProjectDocumentExportPayload = {
   brief: ProjectBrief
   deliverables: DeliverableChecklistItem[] | null
   questions: ProjectDocumentQuestion[] | null
+  resolutions?: AnalysisResolutionsPayload
 }
 
 export type ApiErrorResponse = {
@@ -291,4 +313,77 @@ export type ApiErrorResponse = {
     code: string
     message: string
   }>
+}
+
+export type RequirementVerificationState =
+  | 'source_verified'
+  | 'clarified_by_user'
+  | 'unresolved'
+
+export type RequirementResolutionOverlay = {
+  text?: string
+  category?: AnalysisCategory
+  clarificationAnswer?: string
+  promote?: boolean
+}
+
+export type DecisionResolutionOverlay = {
+  answer: string
+}
+
+export type AnalysisResolutionsPayload = {
+  requirements: Record<string, RequirementResolutionOverlay>
+  decisions: Record<string, DecisionResolutionOverlay>
+}
+
+export type TrackedRequirement = {
+  id: string
+  originalText: string
+  currentText: string
+  originalClassification: 'confirmed' | 'unclear'
+  currentClassification: 'confirmed' | 'unclear'
+  verificationStatus: RequirementVerificationState
+  userModified: boolean
+  originalCategory: AnalysisCategory | null
+  currentCategory: AnalysisCategory
+  sourceQuote: string | null
+  modelEvidence: string
+  reason: string
+  clarificationAnswer: string | null
+  resolutionFeedback: string | null
+}
+
+export type TrackedDecision = {
+  id: string
+  field: string
+  reason: string
+  status: 'unresolved' | 'resolved'
+  answer: string
+  dependentRequirementIds: string[]
+}
+
+export type EvaluatedResolution = {
+  id: string
+  targetType: 'confirmed_requirement' | 'unclear_requirement' | 'missing_information'
+  originalText: string
+  currentText: string
+  originalClassification: string
+  currentClassification: string
+  verificationStatus: string
+  promoted: boolean
+  resolved: boolean
+  userModified: boolean
+  originalCategory: AnalysisCategory | null
+  currentCategory: AnalysisCategory | null
+  sourceQuote: string | null
+  clarificationAnswer: string | null
+  reason: string
+}
+
+export type RequirementResolutionResponse = {
+  success: true
+  message: string
+  data: {
+    resolution: EvaluatedResolution
+  }
 }

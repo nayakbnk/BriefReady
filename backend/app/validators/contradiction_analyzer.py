@@ -54,18 +54,22 @@ _MONTH_NUMBERS = {
     for name in names
 }
 _QUANTITY_PATTERN = re.compile(
-    r"(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\s*"
+    r"(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?P<multiplier>[km])?\s*"
     r"(?P<unit>pages?|screens?|users?|customers?|products?|items?|sections?|words?|"
-    r"requests?|days?|weeks?|hours?|minutes?|mins?|seconds?|secs?|months?|years?|"
-    r"dollars?|USD|EUR|GBP|pixels?|px|percent|%)(?=\b|(?=\s|$|[.,;!?]))",
+    r"requests?|orders?|records?|roles?|languages?|currenc(?:y|ies)|integrations?|"
+    r"milestones?|employees?|staff|members?|seats?|days?|weeks?|hours?|minutes?|"
+    r"mins?|seconds?|secs?|months?|years?|dollars?|euros?|pounds?|USD|EUR|GBP|"
+    r"pixels?|px|gb|mb|ms|percent|%)(?=\b|(?=\s|$|[.,;!?]))",
     re.IGNORECASE,
 )
 _CURRENCY_PREFIX_PATTERN = re.compile(
-    r"(?P<unit>[$€£])\s*(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\b"
+    r"(?P<unit>[$€£])\s*(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)(?P<multiplier>[km])?\b",
+    re.IGNORECASE,
 )
 _QUALIFIER_PATTERN = re.compile(
-    r"(?:not more than|no more than|at least|at most|minimum(?: of)?|maximum(?: of)?|"
-    r"up to|exactly|around|about|roughly|approximately)\s*$",
+    r"(?:not more than|no more than|no less than|at least|at most|minimum(?: of)?|"
+    r"maximum(?: of)?|up to|less than|fewer than|more than|greater than|within|"
+    r"under|below|over|above|exceeding|exactly|around|about|roughly|approximately)\s*$",
     re.IGNORECASE,
 )
 _NEGATION_PATTERN = re.compile(
@@ -85,15 +89,39 @@ _ACTION_WORDS = {
 }
 _QUANTITY_UNITS = {
     "page", "screen", "user", "customer", "product", "item", "section", "word",
-    "request", "day", "week", "hour", "minute", "min", "second", "sec", "month",
-    "year", "dollar", "euro", "pound", "usd", "eur", "gbp", "pixel", "px", "percent",
+    "request", "order", "record", "role", "language", "currency", "currencies",
+    "integration", "milestone", "employee", "staff", "member", "seat",
+    "day", "week", "hour", "minute", "min", "second", "sec", "month",
+    "year", "dollar", "euro", "pound", "usd", "eur", "gbp", "pixel", "px",
+    "gb", "mb", "ms", "percent",
 }
 _CURRENCY_UNIT_ALIASES = {"usd": "dollar", "eur": "euro", "gbp": "pound"}
+_CURRENCY_UNITS = {"dollar", "euro", "pound"}
+_BUDGET_CONTEXT_TERMS = {
+    "budget", "budgets", "cost", "costs", "price", "pricing",
+    "spend", "spending", "fee", "fees", "funding", "allocation", "allocated",
+}
+_TIME_UNIT_SECONDS = {
+    "ms": 0.001,
+    "sec": 1.0,
+    "second": 1.0,
+    "min": 60.0,
+    "minute": 60.0,
+    "hour": 3600.0,
+    "day": 86400.0,
+    "week": 604800.0,
+}
+_ACTOR_TERMS = {
+    "admin", "administrator", "customer", "client", "guest",
+    "staff", "employee", "moderator", "vendor", "manager", "user",
+}
+_MANDATORY_MODALITY = {"mandatory", "required"}
+_OPTIONAL_MODALITY = {"optional"}
 _SCHEDULE_TERMS = {
-    "deadline": {"deadline", "due"},
+    "deadline": {"deadline", "due", "duedate"},
     "delivery": {"deliver", "delivery", "deliverable", "ship"},
     "completion": {"finish", "complete", "completion"},
-    "launch": {"launch", "release", "rollout"},
+    "launch": {"launch", "release", "rollout", "live", "golive"},
 }
 
 
@@ -123,7 +151,11 @@ class QuantityMention:
 
 def _source_clauses(text: str) -> List[SourceClause]:
     clauses = []
-    separators = re.finditer(r"[.!?;]+|\n+|\s+\bbut\b\s+", text, re.IGNORECASE)
+    separators = re.finditer(
+        r"[.!?;]+|\n+|\s+\bbut\b\s+|,\s*\bhowever\b\s+|\s+\bhowever,\s+",
+        text,
+        re.IGNORECASE,
+    )
     start = 0
     for separator in separators:
         is_punctuation = separator.group(0)[0] in ".!?;"
@@ -227,8 +259,20 @@ def _dates_differ(first: str, second: str) -> bool:
     return first != second
 
 
+def _normalize_stem(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        return f"{word[:-3]}y"
+    if len(word) >= 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
 def _schedule_topics(text: str) -> Set[str]:
     words = {word.casefold() for word in _WORD_PATTERN.findall(text)}
+    if "due" in words and "date" in words:
+        words.add("duedate")
+    if "go" in words and "live" in words:
+        words.add("golive")
     return {
         topic
         for topic, terms in _SCHEDULE_TERMS.items()
@@ -236,32 +280,47 @@ def _schedule_topics(text: str) -> Set[str]:
     }
 
 
-def _quantity_context(text: str) -> Set[str]:
+def _quantity_context(text: str, unit: str) -> Set[str]:
     words = {word.casefold() for word in _WORD_PATTERN.findall(text)}
-    return words - _STOP_WORDS - _QUANTITY_UNITS
+    normalized = {_normalize_stem(word) for word in words} - _STOP_WORDS - _QUANTITY_UNITS
+    if unit in _CURRENCY_UNITS and (words & _BUDGET_CONTEXT_TERMS) and "per" not in words:
+        normalized.add("__budget__")
+    if unit in _TIME_UNIT_SECONDS:
+        for topic in _schedule_topics(text):
+            normalized.add(f"__topic_{topic}__")
+    return normalized
 
 
 def _quantity_mentions(clause: SourceClause) -> List[QuantityMention]:
     mentions = []
     matches = [
-        (match, match.group("unit"))
+        (match, match.group("unit"), match.group("multiplier"))
         for match in _QUANTITY_PATTERN.finditer(clause.text)
     ]
     currency_units = {"$": "dollar", "€": "euro", "£": "pound"}
     matches.extend(
-        (match, currency_units[match.group("unit")])
+        (match, currency_units[match.group("unit")], match.group("multiplier"))
         for match in _CURRENCY_PREFIX_PATTERN.finditer(clause.text)
     )
 
-    for match, unit in matches:
+    for match, unit, multiplier in matches:
         try:
             value = float(match.group("number").replace(",", ""))
         except ValueError:
             continue
 
+        if isinstance(multiplier, str):
+            mult_lower = multiplier.casefold()
+            if mult_lower == "k":
+                value *= 1_000.0
+            elif mult_lower == "m":
+                value *= 1_000_000.0
+
         unit = unit.casefold()
         unit = _CURRENCY_UNIT_ALIASES.get(unit, unit)
-        if unit.endswith("s") and unit not in {"us"}:
+        if unit == "currencies":
+            unit = "currency"
+        elif unit.endswith("s") and unit not in {"us", "ms"}:
             unit = unit[:-1]
         prefix = clause.text[max(0, match.start() - 32):match.start()]
         qualifier_match = _QUALIFIER_PATTERN.search(prefix)
@@ -273,37 +332,59 @@ def _quantity_mentions(clause: SourceClause) -> List[QuantityMention]:
                 qualifier=qualifier,
                 start=clause.start + match.start(),
                 end=clause.start + match.end(),
-                context=_quantity_context(clause.text),
+                context=_quantity_context(clause.text, unit),
             )
         )
     return mentions
 
 
-def _quantity_interval(mention: QuantityMention) -> Tuple[float, float]:
+def _quantity_interval(mention: QuantityMention, scale: float = 1.0) -> Tuple[float, float]:
     qualifier = mention.qualifier
+    scaled_value = mention.value * scale
     if any(
         word in qualifier
         for word in ("around", "about", "roughly", "approximately")
     ):
         return 0, math.inf
-    if "at least" in qualifier or "minimum" in qualifier:
-        return mention.value, math.inf
+    if (
+        "at least" in qualifier
+        or "minimum" in qualifier
+        or "no less than" in qualifier
+        or "more than" in qualifier
+        or "greater than" in qualifier
+        or "over" in qualifier
+        or "above" in qualifier
+        or "exceeding" in qualifier
+    ):
+        return scaled_value, math.inf
     if (
         "at most" in qualifier
         or "no more than" in qualifier
+        or "not more than" in qualifier
         or "maximum" in qualifier
         or "up to" in qualifier
+        or "less than" in qualifier
+        or "fewer than" in qualifier
+        or "within" in qualifier
+        or "under" in qualifier
+        or "below" in qualifier
     ):
-        return 0, mention.value
-    return mention.value, mention.value
+        return 0, scaled_value
+    return scaled_value, scaled_value
 
 
 def _instruction_signature(text: str) -> Set[str]:
-    words = {word.casefold() for word in _WORD_PATTERN.findall(text)}
+    words = {_normalize_stem(word.casefold()) for word in _WORD_PATTERN.findall(text)}
     return words - _STOP_WORDS - _ACTION_WORDS - {
         "not", "no", "never", "without", "cannot", "cant", "dont", "doesnt",
         "wont", "mustnt", "shouldnt",
     }
+
+
+def _has_actor_mismatch(left_signature: Set[str], right_signature: Set[str]) -> bool:
+    left_only_actors = (left_signature - right_signature) & _ACTOR_TERMS
+    right_only_actors = (right_signature - left_signature) & _ACTOR_TERMS
+    return bool(left_only_actors and right_only_actors and left_only_actors != right_only_actors)
 
 
 def _has_instruction_negation(text: str) -> bool:
@@ -338,13 +419,29 @@ def _pair_conflict(
     second_quantities = _quantity_mentions(second)
     for left in first_quantities:
         for right in second_quantities:
-            if left.unit != right.unit:
+            if left.unit == right.unit:
+                left_scale, right_scale = 1.0, 1.0
+            elif left.unit in _TIME_UNIT_SECONDS and right.unit in _TIME_UNIT_SECONDS:
+                left_scale = _TIME_UNIT_SECONDS[left.unit]
+                right_scale = _TIME_UNIT_SECONDS[right.unit]
+            else:
                 continue
-            if not (left.context & right.context):
+            shared_context = left.context & right.context
+            if not shared_context:
                 continue
-            left_min, left_max = _quantity_interval(left)
-            right_min, right_max = _quantity_interval(right)
+            left_min, left_max = _quantity_interval(left, left_scale)
+            right_min, right_max = _quantity_interval(right, right_scale)
             if max(left_min, right_min) > min(left_max, right_max):
+                if "__budget__" in shared_context:
+                    return (
+                        "Conflicting budget limits",
+                        "The original request gives incompatible budget or cost constraints.",
+                    )
+                if left.unit != right.unit:
+                    return (
+                        "Conflicting time constraints",
+                        "The original request gives incompatible duration constraints for the same activity.",
+                    )
                 return (
                     f"Conflicting quantities for {left.unit}s",
                     "The original request gives incompatible numeric constraints for the same quantity.",
@@ -355,19 +452,47 @@ def _pair_conflict(
     if first_negated != second_negated:
         left_signature = _instruction_signature(first.text)
         right_signature = _instruction_signature(second.text)
-        shared_terms = left_signature & right_signature
-        smaller_signature = min(
-            (left_signature, right_signature),
-            key=len,
-        )
-        if shared_terms and (
-            smaller_signature.issubset(shared_terms)
-            or len(shared_terms) / max(len(left_signature | right_signature), 1) >= 0.6
-        ):
-            return (
-                "Conflicting instructions",
-                "The original request both permits and prohibits the same stated subject.",
+        if not _has_actor_mismatch(left_signature, right_signature):
+            shared_terms = left_signature & right_signature
+            smaller_signature = min(
+                (left_signature, right_signature),
+                key=len,
             )
+            if shared_terms and (
+                smaller_signature.issubset(shared_terms)
+                or len(shared_terms) / max(len(left_signature | right_signature), 1) >= 0.6
+                or (
+                    len(shared_terms) >= 2
+                    and len(shared_terms) / max(len(smaller_signature), 1) >= 0.6
+                )
+            ):
+                return (
+                    "Conflicting instructions",
+                    "The original request both permits and prohibits the same stated subject.",
+                )
+
+    if not first_negated and not second_negated:
+        left_words = {word.casefold() for word in _WORD_PATTERN.findall(first.text)}
+        right_words = {word.casefold() for word in _WORD_PATTERN.findall(second.text)}
+        opposing_modality = (
+            bool(left_words & _MANDATORY_MODALITY) and bool(right_words & _OPTIONAL_MODALITY)
+        ) or (
+            bool(left_words & _OPTIONAL_MODALITY) and bool(right_words & _MANDATORY_MODALITY)
+        )
+        if opposing_modality:
+            left_sig = _instruction_signature(first.text) - _MANDATORY_MODALITY - _OPTIONAL_MODALITY
+            right_sig = _instruction_signature(second.text) - _MANDATORY_MODALITY - _OPTIONAL_MODALITY
+            if not _has_actor_mismatch(left_sig, right_sig):
+                shared_terms = left_sig & right_sig
+                smaller_sig = min((left_sig, right_sig), key=len)
+                if shared_terms and (
+                    smaller_sig.issubset(shared_terms)
+                    or len(shared_terms) / max(len(smaller_sig), 1) >= 0.6
+                ):
+                    return (
+                        "Conflicting requirement obligations",
+                        "The original request marks the same subject as both mandatory and optional.",
+                    )
 
     return None
 

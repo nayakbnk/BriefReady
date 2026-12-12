@@ -136,6 +136,89 @@ def validate_project_brief_request(
     return validate_analysis_artifact_request(raw_body, is_json=is_json)
 
 
+def validate_analysis_artifact_request_with_resolutions(
+    raw_body: bytes,
+    *,
+    is_json: bool,
+) -> Tuple[
+    Optional[str],
+    Optional[Dict[str, Any]],
+    Optional[Dict[str, Any]],
+    List[Dict[str, str]],
+]:
+    payload, errors = _parse_json_object(raw_body, is_json=is_json)
+    if errors:
+        return None, None, None, errors
+
+    assert payload is not None
+    project_description, errors = _validate_project_description(payload)
+    if errors:
+        return None, None, None, errors
+
+    if "analysis" not in payload:
+        _, errors = _validation_error("MISSING_ANALYSIS", "analysis is required.")
+        return None, None, None, errors
+    if not isinstance(payload["analysis"], dict):
+        _, errors = _validation_error("INVALID_ANALYSIS", "analysis must be an object.")
+        return None, None, None, errors
+
+    resolutions = payload.get("resolutions")
+    if resolutions is not None and not isinstance(resolutions, dict):
+        _, errors = _validation_error(
+            "INVALID_RESOLUTIONS", "resolutions must be an object."
+        )
+        return None, None, None, errors
+
+    return project_description, payload["analysis"], resolutions, []
+
+
+def validate_requirement_resolution_request(
+    raw_body: bytes,
+    *,
+    is_json: bool,
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, str]]]:
+    payload, errors = _parse_json_object(raw_body, is_json=is_json)
+    if errors:
+        return None, errors
+
+    assert payload is not None
+    project_description, errors = _validate_project_description(payload)
+    if errors:
+        return None, errors
+
+    if "analysis" not in payload:
+        return _validation_error("MISSING_ANALYSIS", "analysis is required.")
+    if not isinstance(payload["analysis"], dict):
+        return _validation_error("INVALID_ANALYSIS", "analysis must be an object.")
+
+    target_id = payload.get("targetId")
+    if not isinstance(target_id, str) or not target_id.strip():
+        return _validation_error("MISSING_TARGET_ID", "targetId is required.")
+
+    answer = payload.get("answer", "")
+    if answer is None:
+        answer = ""
+    if not isinstance(answer, str):
+        return _validation_error("INVALID_ANSWER", "answer must be a string.")
+
+    edited_text = payload.get("editedText")
+    if edited_text is not None and not isinstance(edited_text, str):
+        return _validation_error("INVALID_EDITED_TEXT", "editedText must be a string.")
+
+    category = payload.get("category")
+    if category is not None and not isinstance(category, str):
+        return _validation_error("INVALID_CATEGORY", "category must be a string.")
+
+    return {
+        "projectDescription": project_description,
+        "analysis": payload["analysis"],
+        "targetId": target_id.strip(),
+        "answer": answer,
+        "editedText": edited_text,
+        "category": category,
+    }, []
+
+
 def validate_document_export_request(
     raw_body: bytes,
     *,

@@ -1,10 +1,12 @@
 import { requestApiJson } from './api'
 import type {
+  AnalysisResolutionsPayload,
   BriefItem,
   ProjectAnalysis,
   ProjectBrief,
   ProjectBriefResponse,
 } from '../types'
+import { hasActiveResolutions } from '../utils/sessionSync'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -81,7 +83,11 @@ function isProjectBriefResponse(value: unknown): value is ProjectBriefResponse {
 export async function requestProjectBrief(
   projectDescription: string,
   analysis: ProjectAnalysis,
+  resolutions?: AnalysisResolutionsPayload,
 ): Promise<ProjectBriefResponse> {
+  const body = hasActiveResolutions(resolutions)
+    ? { projectDescription, analysis, resolutions }
+    : { projectDescription, analysis }
   return requestApiJson(
     '/brief',
     {
@@ -90,7 +96,7 @@ export async function requestProjectBrief(
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ projectDescription, analysis }),
+      body: JSON.stringify(body),
     },
     isProjectBriefResponse,
     'The server returned an unexpected project brief response.',

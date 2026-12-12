@@ -1,18 +1,21 @@
-import { CircleCheck, CircleHelp, CircleMinus } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { CircleCheck, CircleHelp, CircleMinus, RotateCcw } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router-dom'
+import InteractiveFindingCard from '../components/analysis/InteractiveFindingCard'
 import Badge from '../components/common/Badge'
 import Button from '../components/common/Button'
 import EmptyState from '../components/common/EmptyState'
 import EvidenceQuote from '../components/common/EvidenceQuote'
 import PageHeader from '../components/common/PageHeader'
 import PriorityBadge from '../components/common/PriorityBadge'
-import RequirementCard from '../components/common/RequirementCard'
 import { useBriefSession } from '../contexts/BriefSessionContext'
-import { isProjectAnalysis } from '../services/api'
-import type { ProjectAnalysis, Requirement } from '../types'
-
-type DisplayFinding = Omit<Requirement, 'category'>
+import { isProjectAnalysis, resolveRequirementOrDecision } from '../services/api'
+import type {
+  AnalysisCategory,
+  ProjectAnalysis,
+  TrackedDecision,
+} from '../types'
+import { buildTrackedDecisions, buildTrackedRequirements } from '../utils/sessionSync'
 
 type SupplementalFinding = {
   id: string
@@ -33,48 +36,157 @@ function getAnalysisFromState(state: unknown): ProjectAnalysis | null {
   return isProjectAnalysis(analysis) ? analysis : null
 }
 
-function FindingsSection({
-  title,
-  description,
-  tone,
-  icon: Icon,
-  category,
-  findings,
+function MissingDecisionCard({
+  decision,
+  canResolve,
+  onSaveDecision,
+  onResetDecision,
 }: {
-  title: string
-  description: string
-  tone: string
-  icon: LucideIcon
-  category: Requirement['category']
-  findings: DisplayFinding[]
+  decision: TrackedDecision
+  canResolve: boolean
+  onSaveDecision: (decisionId: string, answer: string) => Promise<{ resolved: boolean; reason: string }>
+  onResetDecision: (decisionId: string) => void
 }) {
+  const [isEditing, setIsEditing] = useState(false)
+  const [draftAnswer, setDraftAnswer] = useState(decision.answer)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setIsSubmitting(true)
+    setErrorMessage(null)
+    try {
+      const result = await onSaveDecision(decision.id, draftAnswer.trim())
+      if (!result.resolved) {
+        setErrorMessage(result.reason)
+      } else {
+        setIsEditing(false)
+      }
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : 'Could not validate the decision answer. Try again.',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
-    <section className="flex flex-col border-2 border-ink bg-white">
-      <header className={`flex items-center gap-3 border-b-2 border-ink p-4 ${tone}`}>
-        <Icon size={21} aria-hidden="true" />
-        <h2 className="text-lg font-black">{title}</h2>
-        <span className="ml-auto border-2 border-ink bg-white px-2 py-0.5 text-xs font-bold">
-          {findings.length}
-        </span>
-      </header>
-      <div className="grid flex-1 content-start gap-4 p-4">
-        {findings.length ? (
-          findings.map((finding) => (
-            <RequirementCard
-              key={finding.id}
-              requirement={{ ...finding, category }}
-            />
-          ))
-        ) : (
-          <EmptyState
-            compact
-            title={`No ${title.toLowerCase()} items`}
-            description={description}
-            icon={Icon}
-          />
+    <article className="grid gap-3 border-2 border-ink bg-white p-4 shadow-[3px_3px_0_0_#202020] sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={decision.status === 'resolved' ? 'confirmed' : 'missing'}>
+            {decision.id}
+          </Badge>
+          <Badge tone={decision.status === 'resolved' ? 'confirmed' : 'missing'}>
+            {decision.status === 'resolved' ? 'Decision resolved' : 'Unresolved decision'}
+          </Badge>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canResolve && !isEditing && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraftAnswer(decision.answer)
+                setErrorMessage(null)
+                setIsEditing(true)
+              }}
+              className="border-2 border-ink bg-cream px-2.5 py-1 text-xs font-bold hover:bg-yellow"
+              aria-label={
+                decision.status === 'resolved'
+                  ? `Edit decision ${decision.id}`
+                  : `Resolve decision ${decision.id}`
+              }
+            >
+              {decision.status === 'resolved' ? 'Edit decision' : 'Record decision'}
+            </button>
+          )}
+          {decision.status === 'resolved' && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditing(false)
+                setErrorMessage(null)
+                onResetDecision(decision.id)
+              }}
+              className="inline-flex items-center gap-1 border-2 border-ink bg-white px-2.5 py-1 text-xs font-bold hover:bg-cream"
+              aria-label={`Reset decision ${decision.id}`}
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <h3 className="text-base font-extrabold">{decision.field}</h3>
+        <p className="mt-1.5 text-sm leading-6 text-ink/75">{decision.reason}</p>
+        {decision.dependentRequirementIds.length > 0 && (
+          <p className="mt-2 text-xs font-semibold text-ink/70">
+            Dependent requirements (uncertain):{' '}
+            {decision.dependentRequirementIds.join(', ')}{' '}
+            {decision.status === 'resolved'
+              ? '— decision answered; uncertain dependency link preserved.'
+              : '— blocked pending decision.'}
+          </p>
+        )}
+        {decision.status === 'resolved' && decision.answer && (
+          <p className="mt-2 border-l-4 border-confirmed bg-cream px-3 py-2 text-xs leading-5">
+            <strong>User decision:</strong> {decision.answer}
+          </p>
         )}
       </div>
-    </section>
+
+      {isEditing && (
+        <form
+          onSubmit={handleSubmit}
+          className="grid gap-3 border-t-2 border-ink/20 bg-cream/60 p-3"
+        >
+          <label className="grid gap-1 text-xs font-bold">
+            Client decision for {decision.field}
+            <textarea
+              aria-label={`Decision answer for ${decision.id}`}
+              className="w-full border-2 border-ink bg-white px-3 py-2 text-sm font-normal"
+              rows={2}
+              value={draftAnswer}
+              onChange={(event) => setDraftAnswer(event.target.value)}
+              placeholder="Enter the confirmed client decision..."
+              disabled={isSubmitting}
+            />
+          </label>
+          {errorMessage && (
+            <p className="text-xs font-bold text-red-800" role="alert">
+              {errorMessage}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              className="min-h-9 px-3 py-1.5 text-xs"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? 'Saving…' : 'Save decision'}
+            </Button>
+            <Button
+              type="button"
+              variant="quiet"
+              className="min-h-9 px-3 py-1.5 text-xs"
+              onClick={() => {
+                setIsEditing(false)
+                setErrorMessage(null)
+              }}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </article>
   )
 }
 
@@ -287,8 +399,21 @@ function toSupplementalFindings(analysis: ProjectAnalysis): SupplementalFinding[
 
 export default function ResultsPage() {
   const location = useLocation()
-  const { analysis: sessionAnalysis } = useBriefSession()
-  const analysis = getAnalysisFromState(location.state) ?? sessionAnalysis
+  const {
+    projectDescription,
+    analysis: sessionAnalysis,
+    trackedRequirements: sessionTrackedRequirements,
+    trackedDecisions: sessionTrackedDecisions,
+    hasUnsavedEdits,
+    applyConfirmedRequirementEdit,
+    applyRequirementResolution,
+    resetRequirement,
+    applyDecisionResolution,
+    resetDecision,
+    resetSession,
+  } = useBriefSession()
+  const stateAnalysis = getAnalysisFromState(location.state)
+  const analysis = stateAnalysis ?? sessionAnalysis
   if (!analysis) {
     return (
       <>
@@ -307,27 +432,113 @@ export default function ResultsPage() {
     )
   }
 
-  const confirmedFindings: DisplayFinding[] = analysis.confirmedRequirements.map((item) => ({
-    id: item.id,
-    title: item.requirement,
-    detail: `Category: ${item.category}. ${item.verification.reason}`,
-    evidence: item.verification.matchedEvidence ?? undefined,
-    evidenceLabel: 'Matched original text',
-    modelEvidence: item.evidence,
-  }))
-  const unclearFindings: DisplayFinding[] = analysis.unclearRequirements.map((item) => ({
-    id: item.id,
-    title: item.requirement,
-    detail: `${item.reason} ${item.verification.reason}`,
-    evidence: item.verification.matchedEvidence ?? undefined,
-    evidenceLabel: 'Matched original text',
-    modelEvidence: item.evidence,
-  }))
-  const missingFindings: DisplayFinding[] = analysis.missingInformation.map((item) => ({
-    id: item.id,
-    title: item.field,
-    detail: item.reason,
-  }))
+  const usingSession = sessionAnalysis !== null
+  const trackedRequirements = usingSession
+    ? sessionTrackedRequirements
+    : buildTrackedRequirements(analysis, {}, {})
+  const trackedDecisions = usingSession
+    ? sessionTrackedDecisions
+    : buildTrackedDecisions(analysis, {})
+  const canPersistWithBackend = usingSession && Boolean(projectDescription)
+  const relationships = analysis.requirementRelationships ?? []
+
+  const confirmedRequirements = trackedRequirements.filter(
+    (item) => item.currentClassification === 'confirmed',
+  )
+  const unclearRequirements = trackedRequirements.filter(
+    (item) => item.currentClassification === 'unclear',
+  )
+  const resolvedTargetIds = new Set<string>([
+    ...trackedDecisions
+      .filter((decision) => decision.status === 'resolved')
+      .map((decision) => decision.id),
+    ...trackedRequirements
+      .filter((req) => req.verificationStatus === 'clarified_by_user')
+      .map((req) => req.id),
+  ])
+
+  const handleResolveUnclear = async ({
+    id,
+    editedText,
+    category,
+    answer,
+    promote,
+  }: {
+    id: string
+    editedText: string
+    category: AnalysisCategory
+    answer: string
+    promote: boolean
+  }): Promise<{ promoted: boolean; reason: string }> => {
+    if (!projectDescription) {
+      return { promoted: false, reason: 'Original project request is unavailable in this session.' }
+    }
+    if (!promote) {
+      applyRequirementResolution({
+        id,
+        targetType: 'unclear_requirement',
+        originalText:
+          trackedRequirements.find((item) => item.id === id)?.originalText ?? editedText,
+        currentText: editedText,
+        originalClassification: 'unclear',
+        currentClassification: 'unclear',
+        verificationStatus: 'unresolved',
+        promoted: false,
+        resolved: false,
+        userModified: true,
+        originalCategory: null,
+        currentCategory: category,
+        sourceQuote:
+          trackedRequirements.find((item) => item.id === id)?.sourceQuote ?? null,
+        clarificationAnswer: answer || null,
+        reason: 'Requirement wording updated; clarification remains unresolved.',
+      })
+      return { promoted: false, reason: 'Saved edit.' }
+    }
+
+    const response = await resolveRequirementOrDecision({
+      projectDescription,
+      analysis,
+      targetId: id,
+      answer,
+      editedText,
+      category,
+    })
+    const resolution = response.data.resolution
+    applyRequirementResolution(resolution)
+    return { promoted: resolution.promoted, reason: resolution.reason }
+  }
+
+  const handleSaveDecision = async (
+    decisionId: string,
+    answer: string,
+  ): Promise<{ resolved: boolean; reason: string }> => {
+    if (!projectDescription) {
+      return { resolved: false, reason: 'Original project request is unavailable in this session.' }
+    }
+    const response = await resolveRequirementOrDecision({
+      projectDescription,
+      analysis,
+      targetId: decisionId,
+      answer,
+    })
+    const resolution = response.data.resolution
+    if (resolution.resolved) {
+      applyDecisionResolution(decisionId, resolution.clarificationAnswer ?? answer, true)
+    }
+    return { resolved: resolution.resolved, reason: resolution.reason }
+  }
+
+  const handleResetSession = () => {
+    if (
+      hasUnsavedEdits &&
+      !window.confirm('Clear the current analysis and all requirement/brief edits?')
+    ) {
+      return
+    }
+    resetSession()
+  }
+
   const supplementalTitles = [
     'Potential contradictions',
     'Explicit constraints',
@@ -343,44 +554,150 @@ export default function ResultsPage() {
       <PageHeader
         eyebrow="Analysis results"
         title="Review what the request tells you."
-        description="Review the analysis before using it as a project brief. Confirm important details with the client."
+        description="Review, edit, and resolve requirements while keeping original AI findings and source quotations visible."
+        action={
+          usingSession ? (
+            <Button variant="secondary" onClick={handleResetSession}>
+              <RotateCcw size={16} aria-hidden="true" />
+              Reset session
+            </Button>
+          ) : undefined
+        }
       />
       <div className="mb-6 border-2 border-ink bg-yellow/35 p-4 text-sm leading-6">
         <strong>Verification note:</strong> displayed source quotations are matched to the original
         request, with case and whitespace normalization used only when exact matching fails.
-        Matching does not prove that an interpretation is correct; review the claims with the client.
+        User edits and client answers are tracked separately from original client statements.
       </div>
       <section className="mb-6 border-2 border-ink bg-white p-5 shadow-[3px_3px_0_0_#202020]">
         <h2 className="text-sm font-bold uppercase tracking-wide text-ink/55">Project overview</h2>
         <p className="mt-2 text-lg leading-7">{analysis.projectOverview}</p>
       </section>
       <div className="grid gap-5 xl:grid-cols-3">
-        <FindingsSection
-          title="Confirmed"
-          description="No sufficiently clear requirements were identified."
-          icon={CircleCheck}
-          tone="bg-confirmed"
-          category="confirmed"
-          findings={confirmedFindings}
-        />
-        <FindingsSection
-          title="Unclear"
-          description="No ambiguous requirements were identified."
-          icon={CircleHelp}
-          tone="bg-unclear"
-          category="unclear"
-          findings={unclearFindings}
-        />
-        <FindingsSection
-          title="Missing"
-          description="No relevant missing information was identified."
-          icon={CircleMinus}
-          tone="bg-missing"
-          category="missing"
-          findings={missingFindings}
-        />
+        <section className="flex flex-col border-2 border-ink bg-white">
+          <header className="flex items-center gap-3 border-b-2 border-ink bg-confirmed p-4">
+            <CircleCheck size={21} aria-hidden="true" />
+            <h2 className="text-lg font-black">Confirmed</h2>
+            <span className="ml-auto border-2 border-ink bg-white px-2 py-0.5 text-xs font-bold">
+              {confirmedRequirements.length}
+            </span>
+          </header>
+          <div className="grid flex-1 content-start gap-4 p-4">
+            {confirmedRequirements.length ? (
+              confirmedRequirements.map((req) => (
+                <InteractiveFindingCard
+                  key={req.id}
+                  requirement={req}
+                  relationships={relationships.filter(
+                    (rel) => rel.sourceId === req.id || rel.targetId === req.id,
+                  )}
+                  resolvedTargetIds={resolvedTargetIds}
+                  canPersistWithBackend={canPersistWithBackend}
+                  onSaveConfirmedEdit={applyConfirmedRequirementEdit}
+                  onResolveUnclear={handleResolveUnclear}
+                  onReset={resetRequirement}
+                />
+              ))
+            ) : (
+              <EmptyState
+                compact
+                title="No confirmed items"
+                description="No sufficiently clear requirements were identified."
+                icon={CircleCheck}
+              />
+            )}
+          </div>
+        </section>
+
+        <section className="flex flex-col border-2 border-ink bg-white">
+          <header className="flex items-center gap-3 border-b-2 border-ink bg-unclear p-4">
+            <CircleHelp size={21} aria-hidden="true" />
+            <h2 className="text-lg font-black">Unclear</h2>
+            <span className="ml-auto border-2 border-ink bg-white px-2 py-0.5 text-xs font-bold">
+              {unclearRequirements.length}
+            </span>
+          </header>
+          <div className="grid flex-1 content-start gap-4 p-4">
+            {unclearRequirements.length ? (
+              unclearRequirements.map((req) => (
+                <InteractiveFindingCard
+                  key={req.id}
+                  requirement={req}
+                  relationships={relationships.filter(
+                    (rel) => rel.sourceId === req.id || rel.targetId === req.id,
+                  )}
+                  resolvedTargetIds={resolvedTargetIds}
+                  canPersistWithBackend={canPersistWithBackend}
+                  onSaveConfirmedEdit={applyConfirmedRequirementEdit}
+                  onResolveUnclear={handleResolveUnclear}
+                  onReset={resetRequirement}
+                />
+              ))
+            ) : (
+              <EmptyState
+                compact
+                title="No unclear items"
+                description="No ambiguous requirements were identified."
+                icon={CircleHelp}
+              />
+            )}
+          </div>
+        </section>
+
+        <section className="flex flex-col border-2 border-ink bg-white">
+          <header className="flex items-center gap-3 border-b-2 border-ink bg-missing p-4">
+            <CircleMinus size={21} aria-hidden="true" />
+            <h2 className="text-lg font-black">Missing</h2>
+            <span className="ml-auto border-2 border-ink bg-white px-2 py-0.5 text-xs font-bold">
+              {trackedDecisions.length}
+            </span>
+          </header>
+          <div className="grid flex-1 content-start gap-4 p-4">
+            {trackedDecisions.length ? (
+              trackedDecisions.map((decision) => (
+                <MissingDecisionCard
+                  key={decision.id}
+                  decision={decision}
+                  canResolve={canPersistWithBackend}
+                  onSaveDecision={handleSaveDecision}
+                  onResetDecision={resetDecision}
+                />
+              ))
+            ) : (
+              <EmptyState
+                compact
+                title="No missing items"
+                description="No relevant missing information was identified."
+                icon={CircleMinus}
+              />
+            )}
+          </div>
+        </section>
       </div>
       <UnverifiedSection analysis={analysis} />
+      {relationships.length > 0 && (
+        <div className="mt-6">
+          <SupplementalSection
+            title="Requirement relationships"
+            findings={relationships.map((rel) => {
+              const targetResolved = resolvedTargetIds.has(rel.targetId)
+              const resolvedNote =
+                targetResolved && rel.type === 'blocked_by_unresolved'
+                  ? ' Decision answered; uncertain dependency relationship preserved.'
+                  : ''
+              return {
+                id: rel.id,
+                title: `${rel.sourceId} → ${rel.targetId} (${rel.type.replace(/_/g, ' ')})`,
+                detail: `${rel.description} ${rel.verification.reason}${resolvedNote}`,
+                evidence: rel.verification.matchedEvidence
+                  ? [rel.verification.matchedEvidence]
+                  : [],
+                status: rel.status === 'confirmed' ? 'confirmed' : 'unclear',
+              }
+            })}
+          />
+        </div>
+      )}
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
         {supplementalFindings.map((findings, index) => (
           <SupplementalSection

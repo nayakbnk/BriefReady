@@ -75,7 +75,11 @@ class ExportQuestion(TypedDict):
     note: str
 
 
-class DocumentExportRequest(TypedDict):
+class _OptionalExportFields(TypedDict, total=False):
+    resolutions: Optional[Dict[str, Any]]
+
+
+class DocumentExportRequest(_OptionalExportFields):
     projectDescription: str
     analysis: Dict[str, Any]
     brief: ExportBrief
@@ -316,14 +320,21 @@ def _validate_questions(value: Any) -> Optional[List[ExportQuestion]]:
 
 def validate_document_export_payload(value: Any) -> DocumentExportRequest:
     """Validate all client-supplied export fields without interpreting HTML."""
-    expected_fields = {
+    required_fields = {
         "projectDescription",
         "analysis",
         "brief",
         "deliverables",
         "questions",
     }
-    payload = _require_exact_fields(value, expected_fields, "request")
+    optional_fields = {"resolutions"}
+    if (
+        not isinstance(value, dict)
+        or not required_fields.issubset(value)
+        or set(value) - (required_fields | optional_fields)
+    ):
+        raise DocumentExportSchemaError("request has missing or unexpected fields.")
+    payload = value
     description = _require_text(payload["projectDescription"], "projectDescription")
     if len(description.strip()) < 20:
         raise DocumentExportSchemaError(
@@ -332,11 +343,17 @@ def validate_document_export_payload(value: Any) -> DocumentExportRequest:
     analysis = payload["analysis"]
     if not isinstance(analysis, dict):
         raise DocumentExportSchemaError("analysis must be an object.")
+    resolutions = payload.get("resolutions")
+    if resolutions is not None and not isinstance(resolutions, dict):
+        raise DocumentExportSchemaError("resolutions must be an object.")
 
-    return {
+    validated: DocumentExportRequest = {
         "projectDescription": description,
         "analysis": analysis,
         "brief": _validate_brief(payload["brief"]),
         "deliverables": _validate_deliverables(payload["deliverables"]),
         "questions": _validate_questions(payload["questions"]),
     }
+    if "resolutions" in payload:
+        validated["resolutions"] = resolutions
+    return validated

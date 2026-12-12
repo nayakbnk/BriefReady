@@ -12,6 +12,19 @@ analysis_blueprint = Blueprint("analysis", __name__)
 
 @analysis_blueprint.post("/analyze")
 def receive_project_request() -> Tuple[Response, int]:
+    rate_limiter = current_app.extensions.get("analyze_rate_limiter")
+    if rate_limiter is not None:
+        client_key = request.remote_addr or "unknown"
+        allowed, retry_after = rate_limiter.check(client_key)
+        if not allowed:
+            response, status_code = error_response(
+                "Too many analysis requests. Please wait a moment before trying again.",
+                code="RATE_LIMIT_EXCEEDED",
+                status_code=429,
+            )
+            response.headers["Retry-After"] = str(retry_after)
+            return response, status_code
+
     project_description, errors = validate_project_request(
         request.get_data(cache=True),
         is_json=request.is_json,

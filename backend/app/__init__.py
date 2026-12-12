@@ -4,9 +4,11 @@ from typing import Tuple
 from flask import Flask, Response
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config.settings import Config
 from app.routes import api_blueprint
+from app.utils.rate_limiter import SlidingWindowRateLimiter
 from app.utils.response import error_response
 
 
@@ -18,11 +20,40 @@ def create_app(config_object: object = Config) -> Flask:
     elif config_object is not Config:
         app.config.from_object(config_object)
 
+    if str(app.config.get("APP_ENV", "")).strip().lower() == "production":
+        app.config["DEBUG"] = False
+        app.debug = False
+
+    if app.config.get("TRUST_PROXY_HEADERS"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[method-assign]
+
+    app.extensions["analyze_rate_limiter"] = SlidingWindowRateLimiter(
+        max_requests=int(app.config.get("ANALYZE_RATE_LIMIT_MAX_REQUESTS", 10)),
+        window_seconds=int(app.config.get("ANALYZE_RATE_LIMIT_WINDOW_SECONDS", 60)),
+    )
+
+    cors_origins = [
+        origin.strip().rstrip("/")
+        for origin in app.config.get("CORS_ORIGINS", [])
+        if isinstance(origin, str) and origin.strip()
+    ]
     CORS(
         app,
-        resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}},
+        resources={
+            r"/api/*": {
+                "origins": cors_origins,
+                "methods": ["GET", "POST", "OPTIONS"],
+                "allow_headers": ["Content-Type", "Accept"],
+                "expose_headers": ["Content-Disposition"],
+            }
+        },
     )
     app.register_blueprint(api_blueprint, url_prefix="/api")
+
+    @app.after_request
+    def apply_security_headers(response: Response) -> Response:
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        return response
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException) -> Tuple[Response, int]:

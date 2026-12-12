@@ -254,3 +254,37 @@ def test_analyze_returns_safe_provider_errors(client, monkeypatch):
             }
         ],
     }
+
+
+def test_analyze_rate_limits_excessive_requests(monkeypatch):
+    rate_limited_client = create_app(
+        {
+            "TESTING": True,
+            "ANALYZE_RATE_LIMIT_MAX_REQUESTS": 2,
+            "ANALYZE_RATE_LIMIT_WINDOW_SECONDS": 60,
+        }
+    ).test_client()
+
+    monkeypatch.setattr(
+        "app.routes.analysis_routes.analyze_project_description",
+        lambda *_args: analysis_payload(),
+    )
+
+    payload = {"projectDescription": "Build a website for our small business."}
+    assert rate_limited_client.post("/api/analyze", json=payload).status_code == 200
+    assert rate_limited_client.post("/api/analyze", json=payload).status_code == 200
+
+    limited = rate_limited_client.post("/api/analyze", json=payload)
+
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) >= 1
+    assert limited.get_json() == {
+        "success": False,
+        "message": "Too many analysis requests. Please wait a moment before trying again.",
+        "errors": [
+            {
+                "code": "RATE_LIMIT_EXCEEDED",
+                "message": "Too many analysis requests. Please wait a moment before trying again.",
+            }
+        ],
+    }

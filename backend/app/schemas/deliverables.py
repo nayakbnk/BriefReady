@@ -40,14 +40,14 @@ def validate_deliverables(value: Any) -> List[DeliverableItem]:
                 f"deliverables[{index}] has an invalid structure."
             )
         if not isinstance(item["id"], str) or not re.fullmatch(
-            r"DEL-\d{3,}", item["id"]
+            r"DEL-(?:UNC-)?\d{3,}", item["id"]
         ):
             raise DeliverablesSchemaError(f"deliverables[{index}].id is invalid.")
         if item["id"] in item_ids:
             raise DeliverablesSchemaError("deliverable IDs must be unique.")
         item_ids.add(item["id"])
         if not isinstance(item["sourceRequirementId"], str) or not re.fullmatch(
-            r"REQ-\d{3,}", item["sourceRequirementId"]
+            r"(?:REQ|UNC)-\d{3,}", item["sourceRequirementId"]
         ):
             raise DeliverablesSchemaError(
                 f"deliverables[{index}].sourceRequirementId is invalid."

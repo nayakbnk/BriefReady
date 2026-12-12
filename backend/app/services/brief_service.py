@@ -9,10 +9,11 @@ from app.schemas.project_brief import (
     ProjectBrief,
     validate_project_brief,
 )
-from app.services.verified_analysis import (
-    VerifiedAnalysisInputError,
-    reverify_analysis,
+from app.services.requirement_resolution_service import (
+    ResolutionInputError,
+    build_synchronized_baseline,
 )
+from app.services.verified_analysis import VerifiedAnalysisInputError
 
 _TO_BE_CONFIRMED = "To be confirmed"
 
@@ -83,11 +84,16 @@ def _map_items(
 def generate_project_brief(
     project_description: str,
     supplied_analysis: Any,
+    resolutions: Any = None,
 ) -> ProjectBrief:
     """Reverify caller-supplied analysis, then project only supported findings."""
     try:
-        verified = reverify_analysis(project_description, supplied_analysis)
-    except VerifiedAnalysisInputError as error:
+        verified = build_synchronized_baseline(
+            project_description,
+            supplied_analysis,
+            resolutions,
+        )
+    except (VerifiedAnalysisInputError, ResolutionInputError) as error:
         raise BriefSchemaError(
             "The supplied analysis could not be verified against the original request."
         ) from error
@@ -164,7 +170,11 @@ def generate_project_brief(
                 source_id=item["id"],
                 text=item["field"],
                 status="missing",
-                note=f"{_TO_BE_CONFIRMED}. {item['reason']}",
+                note=(
+                    f"Resolved by user decision: {item['decisionAnswer']}"
+                    if item.get("resolvedByUser") and item.get("decisionAnswer")
+                    else f"{_TO_BE_CONFIRMED}. {item['reason']}"
+                ),
             )
             for item in verified["missingInformation"]
         ],

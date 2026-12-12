@@ -1,7 +1,7 @@
 """Analysis response types and strict validation for provider-generated JSON."""
 
 import re
-from typing import Any, Dict, List, Literal, Optional, Set, TypedDict, cast
+from typing import Any, Dict, List, Literal, NotRequired, Optional, Set, TypedDict, cast
 
 RequirementCategory = Literal[
     "functional",
@@ -14,6 +14,13 @@ RequirementCategory = Literal[
     "other",
 ]
 QuestionPriority = Literal["high", "medium", "low"]
+RelationshipType = Literal[
+    "depends_on",
+    "prerequisite_for",
+    "related_to",
+    "blocked_by_unresolved",
+]
+RelationshipCertainty = Literal["explicit", "uncertain"]
 
 
 class LLMConfirmedRequirement(TypedDict):
@@ -75,6 +82,16 @@ class LLMClarificationQuestion(TypedDict):
     reason: str
 
 
+class LLMRequirementRelationship(TypedDict):
+    id: str
+    sourceId: str
+    targetId: str
+    type: RelationshipType
+    description: str
+    certainty: RelationshipCertainty
+    evidence: Optional[str]
+
+
 class LLMAnalysisResponse(TypedDict):
     projectOverview: str
     confirmedRequirements: List[LLMConfirmedRequirement]
@@ -86,6 +103,7 @@ class LLMAnalysisResponse(TypedDict):
     responsibilities: List[LLMResponsibility]
     potentialDeliverables: List[LLMPotentialDeliverable]
     clarificationQuestions: List[LLMClarificationQuestion]
+    requirementRelationships: NotRequired[List[LLMRequirementRelationship]]
 
 
 RequirementStatus = Literal["confirmed", "unclear", "missing", "unverified"]
@@ -211,6 +229,18 @@ class ClarificationQuestion(TypedDict):
     reason: str
 
 
+class RequirementRelationship(TypedDict):
+    id: str
+    sourceId: str
+    targetId: str
+    type: RelationshipType
+    description: str
+    certainty: RelationshipCertainty
+    evidence: Optional[str]
+    status: Literal["confirmed", "uncertain"]
+    verification: EvidenceVerification
+
+
 class AnalysisResponse(TypedDict):
     projectOverview: str
     confirmedRequirements: List[ConfirmedRequirement]
@@ -223,6 +253,7 @@ class AnalysisResponse(TypedDict):
     responsibilities: List[VerifiedResponsibility]
     potentialDeliverables: List[VerifiedPotentialDeliverable]
     clarificationQuestions: List[ClarificationQuestion]
+    requirementRelationships: List[RequirementRelationship]
 
 
 class AnalysisSchemaError(ValueError):
@@ -241,6 +272,15 @@ _ROOT_FIELDS = {
     "potentialDeliverables",
     "clarificationQuestions",
 }
+_OPTIONAL_ROOT_FIELDS = {"requirementRelationships"}
+_RELATIONSHIP_TYPES = {
+    "depends_on",
+    "prerequisite_for",
+    "related_to",
+    "blocked_by_unresolved",
+}
+_RELATIONSHIP_CERTAINTIES = {"explicit", "uncertain"}
+_RELATIONSHIP_REF_PATTERN = re.compile(r"^(?:REQ|UNC|MIS|CST|DDL|RES|DEL)-\d{3,}$")
 _CATEGORY_VALUES = {
     "functional",
     "non-functional",
@@ -329,11 +369,80 @@ def _validate_entries(
     return validated_entries
 
 
+def _validate_relationships(
+    entries: Any,
+    used_ids: Set[str],
+) -> List[LLMRequirementRelationship]:
+    if not isinstance(entries, list):
+        raise AnalysisSchemaError("requirementRelationships must be an array.")
+
+    expected_fields = {
+        "id",
+        "sourceId",
+        "targetId",
+        "type",
+        "description",
+        "certainty",
+        "evidence",
+    }
+    validated: List[LLMRequirementRelationship] = []
+    for index, entry in enumerate(entries):
+        path = f"requirementRelationships[{index}]"
+        if not isinstance(entry, dict):
+            raise AnalysisSchemaError(f"{path} must be an object.")
+        entry_fields = set(entry)
+        if entry_fields == expected_fields - {"evidence"}:
+            validated_entry = dict(entry)
+            validated_entry["evidence"] = None
+        elif entry_fields == expected_fields:
+            validated_entry = dict(entry)
+        else:
+            raise AnalysisSchemaError(f"{path} has an unexpected field structure.")
+
+        entry_id = _require_text(validated_entry["id"], f"{path}.id")
+        if re.fullmatch(r"REL-\d{3}", entry_id) is None:
+            raise AnalysisSchemaError(f"{path}.id has an invalid format.")
+        if entry_id in used_ids:
+            raise AnalysisSchemaError(f"{path}.id must be unique.")
+        used_ids.add(entry_id)
+
+        source_id = _require_text(validated_entry["sourceId"], f"{path}.sourceId")
+        target_id = _require_text(validated_entry["targetId"], f"{path}.targetId")
+        if (
+            _RELATIONSHIP_REF_PATTERN.fullmatch(source_id) is None
+            or _RELATIONSHIP_REF_PATTERN.fullmatch(target_id) is None
+            or source_id == target_id
+        ):
+            raise AnalysisSchemaError(
+                f"{path} must link two distinct valid requirement or finding IDs."
+            )
+
+        rel_type = validated_entry["type"]
+        if not isinstance(rel_type, str) or rel_type not in _RELATIONSHIP_TYPES:
+            raise AnalysisSchemaError(f"{path}.type is not supported.")
+
+        certainty = validated_entry["certainty"]
+        if not isinstance(certainty, str) or certainty not in _RELATIONSHIP_CERTAINTIES:
+            raise AnalysisSchemaError(f"{path}.certainty is not supported.")
+
+        _require_text(validated_entry["description"], f"{path}.description")
+        evidence = validated_entry["evidence"]
+        if evidence is not None and not isinstance(evidence, str):
+            raise AnalysisSchemaError(f"{path}.evidence must be a string when provided.")
+
+        validated.append(cast(LLMRequirementRelationship, validated_entry))
+
+    return validated
+
+
 def validate_analysis_response(value: Any) -> LLMAnalysisResponse:
-    """Validate Phase 4 model output; absent requirement evidence is retained as None."""
+    """Validate model output; absent requirement evidence is retained as None."""
     if not isinstance(value, dict):
         raise AnalysisSchemaError("Analysis response must be a JSON object.")
-    if set(value) != _ROOT_FIELDS:
+    keys = set(value)
+    if not _ROOT_FIELDS.issubset(keys) or not keys.issubset(
+        _ROOT_FIELDS | _OPTIONAL_ROOT_FIELDS
+    ):
         raise AnalysisSchemaError("Analysis response has missing or unexpected fields.")
 
     _require_text(value["projectOverview"], "projectOverview")
@@ -364,6 +473,12 @@ def validate_analysis_response(value: Any) -> LLMAnalysisResponse:
             expected_fields,
             used_ids,
             optional_evidence=optional_evidence,
+        )
+
+    if "requirementRelationships" in value:
+        validated_payload["requirementRelationships"] = _validate_relationships(
+            value["requirementRelationships"],
+            used_ids,
         )
 
     return cast(LLMAnalysisResponse, validated_payload)

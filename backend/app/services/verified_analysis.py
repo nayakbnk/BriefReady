@@ -21,6 +21,7 @@ _ANALYSIS_FIELDS = {
     "potentialDeliverables",
     "clarificationQuestions",
 }
+_OPTIONAL_ANALYSIS_FIELDS = {"requirementRelationships"}
 _ARRAY_FIELDS = _ANALYSIS_FIELDS - {"projectOverview"}
 
 
@@ -61,7 +62,10 @@ def _candidate(
 
 def _rebuild_llm_analysis(value: Any) -> Dict[str, Any]:
     supplied = _require_mapping(value, "analysis")
-    if set(supplied) != _ANALYSIS_FIELDS:
+    supplied_keys = set(supplied)
+    if not _ANALYSIS_FIELDS.issubset(supplied_keys) or not supplied_keys.issubset(
+        _ANALYSIS_FIELDS | _OPTIONAL_ANALYSIS_FIELDS
+    ):
         raise VerifiedAnalysisInputError("analysis has missing or unexpected fields.")
     if not isinstance(supplied["projectOverview"], str) or not supplied[
         "projectOverview"
@@ -71,6 +75,11 @@ def _rebuild_llm_analysis(value: Any) -> Dict[str, Any]:
         )
     for field in _ARRAY_FIELDS:
         _require_array(supplied[field], f"analysis.{field}")
+    if "requirementRelationships" in supplied:
+        _require_array(
+            supplied["requirementRelationships"],
+            "analysis.requirementRelationships",
+        )
 
     def candidates(
         field: str,
@@ -101,7 +110,7 @@ def _rebuild_llm_analysis(value: Any) -> Dict[str, Any]:
             )
         )
 
-    return {
+    rebuilt: Dict[str, Any] = {
         "projectOverview": supplied["projectOverview"],
         "confirmedRequirements": candidates(
             "confirmedRequirements",
@@ -141,6 +150,22 @@ def _rebuild_llm_analysis(value: Any) -> Dict[str, Any]:
         ),
         "clarificationQuestions": supplied["clarificationQuestions"],
     }
+    if "requirementRelationships" in supplied:
+        relationships = []
+        for index, raw_item in enumerate(supplied["requirementRelationships"]):
+            item = _require_mapping(
+                raw_item, f"analysis.requirementRelationships[{index}]"
+            )
+            rel = _candidate(
+                item,
+                f"analysis.requirementRelationships[{index}]",
+                {"id", "sourceId", "targetId", "type", "description", "certainty"},
+                None,
+            )
+            rel["evidence"] = item.get("evidence")
+            relationships.append(rel)
+        rebuilt["requirementRelationships"] = relationships
+    return rebuilt
 
 
 def reverify_analysis(

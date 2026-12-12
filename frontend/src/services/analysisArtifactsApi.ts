@@ -1,10 +1,12 @@
 import { requestApiJson } from './api'
 import type {
+  AnalysisResolutionsPayload,
   ClientClarificationQuestion,
   GeneratedClarificationQuestionsResponse,
   GeneratedDeliverablesResponse,
   ProjectAnalysis,
 } from '../types'
+import { hasActiveResolutions } from '../utils/sessionSync'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -34,11 +36,11 @@ function isGeneratedDeliverable(value: unknown): boolean {
       'source',
     ]) &&
     typeof value.id === 'string' &&
-    /^DEL-\d{3,}$/.test(value.id) &&
+    /^DEL-(?:UNC-)?\d{3,}$/.test(value.id) &&
     isText(value.title) &&
     typeof value.description === 'string' &&
     typeof value.sourceRequirementId === 'string' &&
-    /^REQ-\d{3,}$/.test(value.sourceRequirementId) &&
+    /^(?:REQ|UNC)-\d{3,}$/.test(value.sourceRequirementId) &&
     isText(value.evidence) &&
     value.status === 'pending' &&
     value.source === 'generated'
@@ -117,7 +119,11 @@ function isQuestionsResponse(
 export async function requestDeliverables(
   projectDescription: string,
   analysis: ProjectAnalysis,
+  resolutions?: AnalysisResolutionsPayload,
 ): Promise<GeneratedDeliverablesResponse> {
+  const body = hasActiveResolutions(resolutions)
+    ? { projectDescription, analysis, resolutions }
+    : { projectDescription, analysis }
   return requestApiJson(
     '/deliverables',
     {
@@ -126,7 +132,7 @@ export async function requestDeliverables(
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ projectDescription, analysis }),
+      body: JSON.stringify(body),
     },
     isDeliverablesResponse,
     'The server returned an unexpected deliverables response.',
@@ -136,7 +142,11 @@ export async function requestDeliverables(
 export async function requestClarificationQuestions(
   projectDescription: string,
   analysis: ProjectAnalysis,
+  resolutions?: AnalysisResolutionsPayload,
 ): Promise<GeneratedClarificationQuestionsResponse> {
+  const body = hasActiveResolutions(resolutions)
+    ? { projectDescription, analysis, resolutions }
+    : { projectDescription, analysis }
   return requestApiJson(
     '/questions',
     {
@@ -145,7 +155,7 @@ export async function requestClarificationQuestions(
         Accept: 'application/json',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ projectDescription, analysis }),
+      body: JSON.stringify(body),
     },
     isQuestionsResponse,
     'The server returned an unexpected clarification questions response.',

@@ -1,10 +1,11 @@
 """Provider selection and configuration for LLM requests."""
 
 import math
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Union
 from urllib.parse import urlparse
 
 from app.services.llm_errors import LLMServiceError
+from app.services.providers.gemini import GeminiProvider
 from app.services.providers.openai_compatible import OpenAICompatibleProvider
 
 
@@ -50,7 +51,9 @@ def _optional_base_url(config: Mapping[str, Any]) -> Optional[str]:
     return base_url
 
 
-def create_llm_provider(config: Mapping[str, Any]) -> OpenAICompatibleProvider:
+def create_llm_provider(
+    config: Mapping[str, Any],
+) -> Union[GeminiProvider, OpenAICompatibleProvider]:
     provider_value = config.get("LLM_PROVIDER")
     if not isinstance(provider_value, str) or not provider_value.strip():
         raise LLMServiceError(
@@ -59,7 +62,7 @@ def create_llm_provider(config: Mapping[str, Any]) -> OpenAICompatibleProvider:
             503,
         )
     provider_name = provider_value.strip().lower()
-    if provider_name not in {"openai", "openai_compatible"}:
+    if provider_name not in {"gemini", "openai", "openai_compatible"}:
         raise LLMServiceError(
             "The configured LLM provider is not supported.",
             "LLM_UNSUPPORTED_PROVIDER",
@@ -90,6 +93,13 @@ def create_llm_provider(config: Mapping[str, Any]) -> OpenAICompatibleProvider:
             "LLM_TIMEOUT_SECONDS must be a positive number no greater than 300.",
             "LLM_CONFIGURATION_ERROR",
             503,
+        )
+
+    if provider_name == "gemini":
+        return GeminiProvider(
+            api_key=api_key,
+            model=model,
+            timeout=timeout,
         )
 
     return OpenAICompatibleProvider(

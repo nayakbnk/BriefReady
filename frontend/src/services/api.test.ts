@@ -204,6 +204,45 @@ describe('submitProjectRequest', () => {
     ).resolves.toMatchObject({ data: analysis })
   })
 
+  it('accepts analysis responses that include validated requirementRelationships', async () => {
+    const analysis = {
+      ...validAnalysis(),
+      requirementRelationships: [
+        {
+          id: 'REL-001',
+          sourceId: 'REQ-001',
+          targetId: 'MIS-001',
+          type: 'blocked_by_unresolved' as const,
+          description: 'May depend on an unresolved audience decision.',
+          certainty: 'uncertain' as const,
+          evidence: null,
+          status: 'uncertain' as const,
+          verification: {
+            quoteFound: false,
+            matchType: 'none' as const,
+            interpretationSupported: false,
+            matchedEvidence: null,
+            status: 'unverified' as const,
+            reason: 'Both items reference the same topic.',
+          },
+        },
+      ],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        success: true,
+        message: 'Project request analyzed successfully.',
+        data: analysis,
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { submitProjectRequest } = await import('./api')
+
+    await expect(
+      submitProjectRequest('Build a website for our business.'),
+    ).resolves.toMatchObject({ data: analysis })
+  })
+
   it('surfaces backend validation errors', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse(
@@ -326,5 +365,81 @@ describe('checkBackendHealth', () => {
       name: 'ApiRequestError',
       message: 'The backend returned an unexpected health-check response.',
     })
+  })
+
+  it.each([
+    'https://briefready-uivz.onrender.com',
+    'https://briefready-uivz.onrender.com/',
+    'https://briefready-uivz.onrender.com/api',
+    'https://briefready-uivz.onrender.com/api/',
+  ])(
+    'normalizes %s so requests target /api/health without duplicating /api',
+    async (configuredUrl) => {
+      vi.stubEnv('VITE_API_BASE_URL', configuredUrl)
+      vi.resetModules()
+      const fetchMock = vi.fn().mockResolvedValue(
+        jsonResponse({
+          success: true,
+          message: 'API is running.',
+          data: { status: 'ok' },
+        }),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      const { API_BASE_URL, checkBackendHealth } = await import('./api')
+
+      await checkBackendHealth()
+
+      expect(API_BASE_URL).toBe('https://briefready-uivz.onrender.com/api')
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://briefready-uivz.onrender.com/api/health',
+        expect.any(Object),
+      )
+    },
+  )
+})
+
+describe('resolveRequirementOrDecision', () => {
+  it('posts requirement resolution payload to /requirements/resolve', async () => {
+    const responsePayload = {
+      success: true,
+      message: 'Requirement resolution evaluated.',
+      data: {
+        resolution: {
+          id: 'UNC-001',
+          targetType: 'unclear_requirement',
+          originalText: 'Make it fast.',
+          currentText: 'Respond within 2 seconds.',
+          originalClassification: 'unclear',
+          currentClassification: 'confirmed',
+          verificationStatus: 'clarified_by_user',
+          promoted: true,
+          resolved: true,
+          userModified: true,
+          originalCategory: null,
+          currentCategory: 'performance',
+          sourceQuote: 'Make it fast.',
+          clarificationAnswer: 'Respond within 2 seconds.',
+          reason: 'Supported by clarification.',
+        },
+      },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(responsePayload))
+    vi.stubGlobal('fetch', fetchMock)
+    const { resolveRequirementOrDecision } = await import('./api')
+
+    const result = await resolveRequirementOrDecision({
+      projectDescription: 'Build a website and make it fast.',
+      analysis: validAnalysis(),
+      targetId: 'UNC-001',
+      answer: 'Respond within 2 seconds.',
+      editedText: 'Respond within 2 seconds.',
+      category: 'performance',
+    })
+
+    expect(result).toEqual(responsePayload)
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${apiBaseUrl}/requirements/resolve`,
+      expect.objectContaining({ method: 'POST' }),
+    )
   })
 })

@@ -12,11 +12,25 @@ def test_application_factory_accepts_mapping_configuration():
     app = create_app({"TESTING": True})
 
     assert app.testing is True
-    assert app.config["MAX_CONTENT_LENGTH"] == 64 * 1024
+    assert app.config["MAX_CONTENT_LENGTH"] == 256 * 1024
+
+
+def test_production_mode_disables_debug_even_if_configured():
+    app = create_app({"TESTING": True, "APP_ENV": "production", "DEBUG": True})
+
+    assert app.config["DEBUG"] is False
+    assert app.debug is False
 
 
 def test_application_factory_applies_config_and_registers_cors():
-    app = create_app(AppTestConfig)
+    app = create_app(
+        {
+            "TESTING": True,
+            "DEBUG": False,
+            "CORS_ORIGINS": ["https://briefready.test/"],
+            "MAX_CONTENT_LENGTH": 64 * 1024,
+        }
+    )
 
     response = app.test_client().get(
         "/api/health",
@@ -26,6 +40,9 @@ def test_application_factory_applies_config_and_registers_cors():
     assert app.testing is True
     assert response.status_code == 200
     assert response.headers["Access-Control-Allow-Origin"] == "https://briefready.test"
+    assert "Content-Disposition" in response.headers.get(
+        "Access-Control-Expose-Headers", ""
+    )
 
 
 def test_application_returns_safe_json_for_unhandled_errors():

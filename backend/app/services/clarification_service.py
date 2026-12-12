@@ -8,10 +8,8 @@ from app.schemas.clarification_questions import (
     ClientClarificationQuestion,
     validate_clarification_questions,
 )
-from app.services.verified_analysis import (
-    VerifiedAnalysisInputError,
-    reverify_analysis,
-)
+from app.services.requirement_resolution_service import build_synchronized_baseline
+from app.services.verified_analysis import VerifiedAnalysisInputError
 from app.validators.evidence_verifier import verify_analysis_response
 
 _HIGH_PRIORITY_TERMS = (
@@ -72,8 +70,24 @@ def _unclear_question(requirement: str) -> str:
         return f"What specific visual criteria should “{requirement}” meet?"
     if any(term in normalized for term in ("quick", "fast", "soon", "asap", "urgent")):
         return f"What measurable timeframe should “{requirement}” meet?"
-    if any(term in normalized for term in ("easy", "user-friendly", "intuitive")):
+    if any(term in normalized for term in ("easy", "user-friendly", "user friendly", "intuitive")):
         return f"Which user tasks should “{requirement}” make easier to complete?"
+    if "secure" in normalized:
+        return (
+            f"What specific authentication, access control, encryption, or compliance "
+            f"requirements should “{requirement}” satisfy?"
+        )
+    if any(term in normalized for term in ("scalable", "robust", "efficient", "seamless")):
+        return (
+            f"What expected user volume, data scale, or reliability benchmarks should "
+            f"“{requirement}” support?"
+        )
+    if "responsive" in normalized:
+        return f"Which device types or screen breakpoints should “{requirement}” support?"
+    if "simple" in normalized:
+        return f"Which workflows or steps should “{requirement}” keep minimal or streamline?"
+    if "flexible" in normalized:
+        return f"Which specific options or limits should remain adjustable for “{requirement}”?"
     return f"What specific, measurable criteria should “{requirement}” meet?"
 
 
@@ -136,6 +150,8 @@ def _analysis_questions(analysis: AnalysisResponse) -> List[ClientClarificationQ
     candidates: List[Dict[str, Any]] = []
 
     for item in sorted(analysis["missingInformation"], key=lambda entry: entry["id"]):
+        if item.get("resolvedByUser"):
+            continue
         field = re.sub(r"\s+", " ", item["field"]).strip()
         if not field or len(field) > 120:
             continue
@@ -277,8 +293,8 @@ def _reverify_unverified_findings(
             "analysis.unverifiedRequirements must be an array."
         )
 
-    source_prefixes = {
-        "requirement": "REQ",
+    source_prefix_patterns = {
+        "requirement": r"(?:REQ|UNC)",
         "constraint": "CST",
         "deadline": "DDL",
         "responsibility": "RES",
@@ -334,11 +350,15 @@ def _reverify_unverified_findings(
         if not isinstance(item, dict) or set(item) != expected_fields:
             raise VerifiedAnalysisInputError(f"{path} has an invalid structure.")
         source_type = item["sourceType"]
-        prefix = source_prefixes.get(source_type) if isinstance(source_type, str) else None
+        prefix_pattern = (
+            source_prefix_patterns.get(source_type)
+            if isinstance(source_type, str)
+            else None
+        )
         if (
-            prefix is None
+            prefix_pattern is None
             or not isinstance(item["id"], str)
-            or not re.fullmatch(rf"{prefix}-\d{{3,}}", item["id"])
+            or not re.fullmatch(rf"{prefix_pattern}-\d{{3,}}", item["id"])
             or item["id"] in seen_ids
         ):
             raise VerifiedAnalysisInputError(f"{path}.id or sourceType is invalid.")
@@ -383,14 +403,24 @@ def _reverify_unverified_findings(
 
         candidate = {"id": item["id"]}
         if source_type == "requirement":
-            candidate.update(
-                {
-                    "requirement": item["requirement"],
-                    "evidence": item["evidence"],
-                    "category": item["category"],
-                }
-            )
-            raw_analysis["confirmedRequirements"].append(candidate)
+            if item["id"].startswith("UNC-"):
+                candidate.update(
+                    {
+                        "requirement": item["requirement"],
+                        "evidence": item["evidence"],
+                        "reason": item["reason"],
+                    }
+                )
+                raw_analysis["unclearRequirements"].append(candidate)
+            else:
+                candidate.update(
+                    {
+                        "requirement": item["requirement"],
+                        "evidence": item["evidence"],
+                        "category": item["category"],
+                    }
+                )
+                raw_analysis["confirmedRequirements"].append(candidate)
         elif source_type == "constraint" and item["evidence"]:
             candidate.update(
                 {"constraint": item["requirement"], "evidence": item["evidence"]}
@@ -440,9 +470,14 @@ def _reverify_unverified_findings(
 def generate_clarification_questions(
     project_description: str,
     supplied_analysis: Any,
+    resolutions: Any = None,
 ) -> List[ClientClarificationQuestion]:
     """Return questions based only on independently re-verified uncertainty."""
-    verified = reverify_analysis(project_description, supplied_analysis)
+    verified = build_synchronized_baseline(
+        project_description,
+        supplied_analysis,
+        resolutions,
+    )
     unverified_candidates = _reverify_unverified_findings(
         project_description,
         supplied_analysis,

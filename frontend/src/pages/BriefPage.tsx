@@ -309,6 +309,7 @@ export default function BriefPage() {
     editedDeliverables,
     generatedClarificationQuestions,
     clarificationQuestionStates,
+    activeResolutions,
     hasUnsavedEdits,
     setGeneratedBrief,
     setGeneratedDeliverables,
@@ -326,7 +327,7 @@ export default function BriefPage() {
   const exportInProgress = useRef(false)
   const generationKey =
     projectDescription && analysis
-      ? `${projectDescription}\u0000${JSON.stringify(analysis)}`
+      ? `${projectDescription}\u0000${JSON.stringify(analysis)}\u0000${JSON.stringify(activeResolutions ?? null)}`
       : null
 
   useEffect(() => {
@@ -339,9 +340,11 @@ export default function BriefPage() {
     setLoadError(null)
     let promise = requestPromises.current.get(generationKey)
     if (!promise) {
-      promise = requestProjectBrief(projectDescription, analysis).then(
-        (response) => response.data.projectBrief,
-      )
+      promise = requestProjectBrief(
+        projectDescription,
+        analysis,
+        activeResolutions,
+      ).then((response) => response.data.projectBrief)
       requestPromises.current.set(generationKey, promise)
     }
 
@@ -369,6 +372,7 @@ export default function BriefPage() {
       active = false
     }
   }, [
+    activeResolutions,
     analysis,
     generatedBrief,
     generationKey,
@@ -450,14 +454,22 @@ export default function BriefPage() {
     try {
       let exportDeliverables = editedDeliverables
       if (exportDeliverables === null) {
-        const response = await requestDeliverables(projectDescription, analysis)
+        const response = await requestDeliverables(
+          projectDescription,
+          analysis,
+          activeResolutions,
+        )
         exportDeliverables = response.data.deliverables.map((item) => ({ ...item }))
         setGeneratedDeliverables(exportDeliverables)
       }
 
       let exportQuestions = generatedClarificationQuestions
       if (exportQuestions === null) {
-        const response = await requestClarificationQuestions(projectDescription, analysis)
+        const response = await requestClarificationQuestions(
+          projectDescription,
+          analysis,
+          activeResolutions,
+        )
         exportQuestions = response.data.questions
         setGeneratedClarificationQuestions(exportQuestions)
       }
@@ -474,6 +486,7 @@ export default function BriefPage() {
               note: '',
             }),
           })),
+        ...(activeResolutions ? { resolutions: activeResolutions } : {}),
       })
       setExportMessage(`${format.toUpperCase()} download started.`)
     } catch (error: unknown) {

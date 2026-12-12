@@ -382,3 +382,80 @@ def test_all_confirmed_evidence_is_an_exact_original_substring():
     assert result["confirmedRequirements"][0]["verification"]["matchedEvidence"] == (
         'Use C++ (v2.0) & "A/B"'
     )
+
+
+def test_ambiguous_missing_field_promotion_is_stable_across_reverification():
+    from app.services.verified_analysis import reverify_analysis
+
+    source = (
+        "Build a website for everyone with several pages. "
+        "The budget is flexible and delivery should happen soon."
+    )
+    response = analysis_response()
+    response["missingInformation"] = [
+        {"id": "MIS-001", "field": "Target audience", "reason": "Audience unclear."},
+        {"id": "MIS-002", "field": "Page count", "reason": "Page count unclear."},
+        {"id": "MIS-003", "field": "Budget", "reason": "Budget unclear."},
+        {"id": "MIS-004", "field": "Deadline", "reason": "Deadline unclear."},
+    ]
+
+    first_pass = verify_analysis_response(source, response)
+    second_pass = reverify_analysis(source, first_pass)
+    third_pass = reverify_analysis(source, second_pass)
+
+    assert len(first_pass["unclearRequirements"]) == 4
+    assert first_pass["unverifiedRequirements"] == []
+    assert second_pass == first_pass
+    assert third_pass == first_pass
+
+
+def test_supported_paraphrases_are_confirmed_while_unsupported_claims_stay_unverified():
+    source = (
+        "Build a website for our business. Customers can book appointments online. "
+        "Users should be able to register. Admin dashboard must export reports."
+    )
+    response = analysis_response()
+    response["confirmedRequirements"] = [
+        {
+            "id": "REQ-001",
+            "requirement": "A website is requested.",
+            "evidence": "Build a website for our business.",
+            "category": "functional",
+        },
+        {
+            "id": "REQ-002",
+            "requirement": "Allow online booking of appointments for customers.",
+            "evidence": "Customers can book appointments online.",
+            "category": "functional",
+        },
+        {
+            "id": "REQ-003",
+            "requirement": "Support user registration.",
+            "evidence": "Users should be able to register.",
+            "category": "functional",
+        },
+        {
+            "id": "REQ-004",
+            "requirement": "Build a website and mobile app.",
+            "evidence": "Build a website for our business.",
+            "category": "functional",
+        },
+        {
+            "id": "REQ-005",
+            "requirement": "User dashboard must export reports.",
+            "evidence": "Admin dashboard must export reports.",
+            "category": "functional",
+        },
+    ]
+
+    result = verify_analysis_response(source, response)
+
+    assert [item["id"] for item in result["confirmedRequirements"]] == [
+        "REQ-001",
+        "REQ-002",
+        "REQ-003",
+    ]
+    assert [item["id"] for item in result["unverifiedRequirements"]] == [
+        "REQ-004",
+        "REQ-005",
+    ]

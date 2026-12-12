@@ -203,3 +203,58 @@ def test_unclear_deadline_produces_a_source_backed_high_priority_question():
     assert questions[0]["priority"] == "high"
     assert questions[0]["relatedField"] == "Deadline"
     assert questions[0]["evidence"] == ["The launch should happen soon."]
+
+
+def test_unverified_unc_requirement_ids_are_supported_without_error():
+    analysis = analysis_response()
+    analysis["confirmedRequirements"] = []
+    analysis["unclearRequirements"] = []
+    analysis["missingInformation"] = []
+    analysis["unverifiedRequirements"] = [
+        {
+            "id": "UNC-001",
+            "sourceType": "requirement",
+            "requirement": "A mobile app should be fast.",
+            "evidence": "Build a website",
+            "evidenceQuotes": None,
+            "category": None,
+            "reason": "The quotation does not support a mobile app.",
+            "status": "unverified",
+            "verification": {
+                "quoteFound": True,
+                "matchType": "exact",
+                "interpretationSupported": False,
+                "matchedEvidence": "Build a website",
+                "status": "unverified",
+                "reason": "The quotation does not support a mobile app.",
+            },
+        },
+        {
+            "id": "UNC-002",
+            "sourceType": "requirement",
+            "requirement": "Use a sleek theme.",
+            "evidence": "Not present in text.",
+            "evidenceQuotes": None,
+            "category": None,
+            "reason": "The quotation was not found.",
+            "status": "unverified",
+            "verification": {
+                "quoteFound": False,
+                "matchType": "none",
+                "interpretationSupported": False,
+                "matchedEvidence": None,
+                "status": "unverified",
+                "reason": "The quotation was not found.",
+            },
+        },
+    ]
+
+    questions = generate_clarification_questions(
+        "Build a website for our business.",
+        analysis,
+    )
+
+    assert len(questions) == 1
+    assert questions[0]["sourceType"] == "unsupported_specification"
+    assert questions[0]["relatedRequirementId"] == "UNC-001"
+    assert questions[0]["evidence"] == ["Build a website"]

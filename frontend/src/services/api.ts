@@ -2,6 +2,8 @@ import type {
   AnalyzeRequestResponse,
   ApiErrorResponse,
   BackendHealthResponse,
+  EvaluatedResolution,
+  RequirementResolutionResponse,
 } from '../types'
 import type {
   AnalysisConstraint,
@@ -16,17 +18,22 @@ import type {
   MissingInformation,
   PotentialDeliverable,
   ProjectAnalysis,
+  RequirementRelationship,
   UnclearRequirement,
   UnverifiedRequirement,
 } from '../types'
 
-const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
 if (!configuredApiBaseUrl) {
   throw new Error('VITE_API_BASE_URL must be configured.')
 }
 
-export const API_BASE_URL = configuredApiBaseUrl.replace(/\/+$/, '')
+const normalizedApiBaseUrl = configuredApiBaseUrl.replace(/\/+$/, '')
+
+export const API_BASE_URL = normalizedApiBaseUrl.endsWith('/api')
+  ? normalizedApiBaseUrl
+  : `${normalizedApiBaseUrl}/api`
 const DEFAULT_API_TIMEOUT_MS = 30_000
 const ANALYSIS_API_TIMEOUT_MS = 305_000
 const HEALTH_CHECK_TIMEOUT_MS = 5_000
@@ -365,8 +372,42 @@ function isClarificationQuestion(value: unknown): value is ClarificationQuestion
   )
 }
 
+function isRequirementRelationship(value: unknown): value is RequirementRelationship {
+  const relationshipTypes = [
+    'depends_on',
+    'prerequisite_for',
+    'related_to',
+    'blocked_by_unresolved',
+  ]
+  return (
+    isRecord(value) &&
+    hasExactKeys(value, [
+      'id',
+      'sourceId',
+      'targetId',
+      'type',
+      'description',
+      'certainty',
+      'evidence',
+      'status',
+      'verification',
+    ]) &&
+    hasId(value, 'REL', true) &&
+    isNonEmptyString(value.sourceId) &&
+    isNonEmptyString(value.targetId) &&
+    value.sourceId !== value.targetId &&
+    typeof value.type === 'string' &&
+    relationshipTypes.includes(value.type) &&
+    isNonEmptyString(value.description) &&
+    (value.certainty === 'explicit' || value.certainty === 'uncertain') &&
+    (value.evidence === null || isNonEmptyString(value.evidence)) &&
+    (value.status === 'confirmed' || value.status === 'uncertain') &&
+    isVerification(value.verification)
+  )
+}
+
 export function isProjectAnalysis(value: unknown): value is ProjectAnalysis {
-  const fields = [
+  const baseFields = [
     'projectOverview',
     'confirmedRequirements',
     'unclearRequirements',
@@ -379,9 +420,19 @@ export function isProjectAnalysis(value: unknown): value is ProjectAnalysis {
     'potentialDeliverables',
     'clarificationQuestions',
   ]
+  if (!isRecord(value)) {
+    return false
+  }
+  const hasRelationships = Object.prototype.hasOwnProperty.call(
+    value,
+    'requirementRelationships',
+  )
+  const expectedFields = hasRelationships
+    ? [...baseFields, 'requirementRelationships']
+    : baseFields
+
   return (
-    isRecord(value) &&
-    hasExactKeys(value, fields) &&
+    hasExactKeys(value, expectedFields) &&
     isNonEmptyString(value.projectOverview) &&
     Array.isArray(value.confirmedRequirements) &&
     value.confirmedRequirements.every(isConfirmedRequirement) &&
@@ -402,7 +453,10 @@ export function isProjectAnalysis(value: unknown): value is ProjectAnalysis {
     Array.isArray(value.potentialDeliverables) &&
     value.potentialDeliverables.every(isPotentialDeliverable) &&
     Array.isArray(value.clarificationQuestions) &&
-    value.clarificationQuestions.every(isClarificationQuestion)
+    value.clarificationQuestions.every(isClarificationQuestion) &&
+    (!hasRelationships ||
+      (Array.isArray(value.requirementRelationships) &&
+        value.requirementRelationships.every(isRequirementRelationship)))
   )
 }
 
@@ -634,5 +688,72 @@ export async function submitProjectRequest(
     isAnalyzeRequestResponse,
     'The server returned an unexpected response.',
     ANALYSIS_API_TIMEOUT_MS,
+  )
+}
+
+function isEvaluatedResolution(value: unknown): value is EvaluatedResolution {
+  return (
+    isRecord(value) &&
+    hasExactKeys(value, [
+      'id',
+      'targetType',
+      'originalText',
+      'currentText',
+      'originalClassification',
+      'currentClassification',
+      'verificationStatus',
+      'promoted',
+      'resolved',
+      'userModified',
+      'originalCategory',
+      'currentCategory',
+      'sourceQuote',
+      'clarificationAnswer',
+      'reason',
+    ]) &&
+    isNonEmptyString(value.id) &&
+    typeof value.targetType === 'string' &&
+    isNonEmptyString(value.originalText) &&
+    isNonEmptyString(value.currentText) &&
+    typeof value.promoted === 'boolean' &&
+    typeof value.resolved === 'boolean' &&
+    typeof value.userModified === 'boolean' &&
+    isNonEmptyString(value.reason)
+  )
+}
+
+function isRequirementResolutionResponse(
+  value: unknown,
+): value is RequirementResolutionResponse {
+  return (
+    isRecord(value) &&
+    value.success === true &&
+    typeof value.message === 'string' &&
+    isRecord(value.data) &&
+    hasExactKeys(value.data, ['resolution']) &&
+    isEvaluatedResolution(value.data.resolution)
+  )
+}
+
+export async function resolveRequirementOrDecision(payload: {
+  projectDescription: string
+  analysis: ProjectAnalysis
+  targetId: string
+  answer?: string
+  editedText?: string
+  category?: string
+}): Promise<RequirementResolutionResponse> {
+  return requestApiJson(
+    '/requirements/resolve',
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+    isRequirementResolutionResponse,
+    'The server returned an unexpected requirement resolution response.',
   )
 }

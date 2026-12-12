@@ -33,6 +33,7 @@ export default function DeliverablesPage() {
     analysis,
     generatedDeliverables,
     editedDeliverables,
+    activeResolutions,
     setGeneratedDeliverables,
     setEditedDeliverables,
   } = useBriefSession()
@@ -46,7 +47,7 @@ export default function DeliverablesPage() {
   const requests = useRef(new Map<string, Promise<DeliverableChecklistItem[]>>())
   const generationKey =
     projectDescription && analysis
-      ? `${projectDescription}\u0000${JSON.stringify(analysis)}`
+      ? `${projectDescription}\u0000${JSON.stringify(analysis)}\u0000${JSON.stringify(activeResolutions ?? null)}`
       : null
 
   useEffect(() => {
@@ -57,7 +58,11 @@ export default function DeliverablesPage() {
     setLoadError(null)
     let pending = requests.current.get(generationKey)
     if (!pending) {
-      pending = requestDeliverables(projectDescription, analysis).then((response) =>
+      pending = requestDeliverables(
+        projectDescription,
+        analysis,
+        activeResolutions,
+      ).then((response) =>
         response.data.deliverables.map((item) => ({ ...item })),
       )
       requests.current.set(generationKey, pending)
@@ -86,6 +91,7 @@ export default function DeliverablesPage() {
       active = false
     }
   }, [
+    activeResolutions,
     analysis,
     generatedDeliverables,
     generationKey,
