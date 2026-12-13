@@ -782,26 +782,12 @@ Planned work:
 
 ---
 
-## 17. Contributing
-
-Contributions and suggestions that improve BriefReady are welcome.
-
-A general contribution workflow:
-
-1. Fork the repository.
-2. Create a feature branch.
-3. Implement your changes.
-4. Add appropriate tests.
-5. Verify the application locally.
-6. Submit a pull request describing your changes.
-
-Please ensure that no API keys, credentials, or private environment files are included in contributions.
 
 ---
 
-## 18. License
+## 17. License
 
-No license is specified in this documentation. Refer to the repository's LICENSE file, if available, for the applicable licensing terms.
+MIT License
 
 ---
 
