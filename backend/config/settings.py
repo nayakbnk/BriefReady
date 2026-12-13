@@ -1,9 +1,20 @@
 import os
+import re
 from typing import List
 
 from dotenv import load_dotenv
 
 load_dotenv(override=False)
+
+
+def parse_cors_origins(raw_origins: str) -> List[str]:
+    """Parse explicit CORS origins from env config without allowing wildcards."""
+    origins: List[str] = []
+    for token in re.split(r"[\s,;]+", raw_origins):
+        cleaned = token.strip().strip("'\"").rstrip("/")
+        if cleaned and cleaned != "*":
+            origins.append(cleaned)
+    return origins
 
 
 def _read_bool(name: str, default: bool) -> bool:
@@ -44,11 +55,9 @@ class Config:
     LLM_MODEL: str = os.getenv("LLM_MODEL", "").strip()
     LLM_BASE_URL: str = os.getenv("LLM_BASE_URL", "").strip()
     LLM_TIMEOUT_SECONDS: str = os.getenv("LLM_TIMEOUT_SECONDS", "30").strip()
-    CORS_ORIGINS: List[str] = [
-        origin.strip().rstrip("/")
-        for origin in os.getenv(
+    CORS_ORIGINS: List[str] = parse_cors_origins(
+        os.getenv(
             "FRONTEND_ORIGINS",
             "http://localhost:5173,http://127.0.0.1:5173",
-        ).split(",")
-        if origin.strip()
-    ]
+        )
+    )

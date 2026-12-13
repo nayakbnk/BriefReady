@@ -396,6 +396,33 @@ describe('checkBackendHealth', () => {
       )
     },
   )
+
+  it('allows cold-start health checks taking longer than 5 seconds to succeed', async () => {
+    vi.useFakeTimers()
+    const healthResponse = {
+      success: true,
+      message: 'API is running.',
+      data: { status: 'ok' },
+    }
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            resolve(jsonResponse(healthResponse))
+          }, 19_000)
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer)
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { checkBackendHealth } = await import('./api')
+
+    const pending = checkBackendHealth()
+    await vi.advanceTimersByTimeAsync(19_000)
+    await expect(pending).resolves.toEqual(healthResponse)
+  })
 })
 
 describe('resolveRequirementOrDecision', () => {

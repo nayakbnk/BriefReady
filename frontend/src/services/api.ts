@@ -34,9 +34,9 @@ const normalizedApiBaseUrl = configuredApiBaseUrl.replace(/\/+$/, '')
 export const API_BASE_URL = normalizedApiBaseUrl.endsWith('/api')
   ? normalizedApiBaseUrl
   : `${normalizedApiBaseUrl}/api`
-const DEFAULT_API_TIMEOUT_MS = 30_000
+const DEFAULT_API_TIMEOUT_MS = 45_000
 const ANALYSIS_API_TIMEOUT_MS = 305_000
-const HEALTH_CHECK_TIMEOUT_MS = 5_000
+const HEALTH_CHECK_TIMEOUT_MS = 45_000
 const DOCUMENT_EXPORT_TIMEOUT_MS = 60_000
 
 export type ApiFileResponse = {

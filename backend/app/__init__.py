@@ -33,9 +33,11 @@ def create_app(config_object: object = Config) -> Flask:
     )
 
     cors_origins = [
-        origin.strip().rstrip("/")
+        cleaned
         for origin in app.config.get("CORS_ORIGINS", [])
-        if isinstance(origin, str) and origin.strip()
+        if isinstance(origin, str)
+        for cleaned in [origin.strip().strip("'\"").rstrip("/")]
+        if cleaned and cleaned != "*"
     ]
     CORS(
         app,
