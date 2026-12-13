@@ -152,3 +152,94 @@ def test_analysis_service_unwraps_fenced_json_and_rejects_malformed_fenced_json(
         )
     assert error.value.code == "LLM_INVALID_JSON"
     assert error.value.status_code == 502
+
+
+def test_analysis_service_unwraps_prose_fences_envelopes_and_normalizes_enums(monkeypatch):
+    payload = valid_analysis()
+    payload["confirmedRequirements"] = [
+        {
+            "id": "req-1",
+            "requirement": "Build a website for our business.",
+            "evidence": "Build a website for our business.",
+            "category": "Functional",
+        }
+    ]
+    payload["clarificationQuestions"] = [
+        {
+            "id": "qst-2",
+            "question": "What is the target launch date?",
+            "relatedField": "deadline",
+            "priority": "High",
+            "reason": "Deadline is missing.",
+        }
+    ]
+    payload["requirementRelationships"] = None
+    wrapped = f"Here is the structured analysis:\n```json\n{json.dumps({'analysis': payload})}\n```"
+    monkeypatch.setattr(
+        analysis_service,
+        "request_json_completion",
+        lambda *_args: wrapped,
+    )
+
+    result = analysis_service.analyze_project_description(
+        "Build a website for our business.",
+        {},
+    )
+    assert result["confirmedRequirements"][0]["id"] == "REQ-001"
+    assert result["confirmedRequirements"][0]["category"] == "functional"
+    assert result["clarificationQuestions"][0]["id"] == "QST-002"
+    assert result["clarificationQuestions"][0]["priority"] == "high"
+    assert result["requirementRelationships"] == []
+
+
+@pytest.mark.parametrize(
+    ("bad_payload", "expected_code"),
+    [
+        ("not-json-at-all", "LLM_INVALID_JSON"),
+        ('{"projectOverview":"A website."}', "LLM_INVALID_RESPONSE"),
+        (
+            json.dumps({k: v for k, v in valid_analysis().items() if k != "deadlines"}),
+            "LLM_INVALID_RESPONSE",
+        ),
+        (
+            json.dumps(
+                {
+                    **valid_analysis(),
+                    "confirmedRequirements": [
+                        {
+                            "id": "REQ-001",
+                            "requirement": "Build a website.",
+                            "evidence": "Build a website.",
+                            "category": "unsupported-enum",
+                        }
+                    ],
+                }
+            ),
+            "LLM_INVALID_RESPONSE",
+        ),
+        (json.dumps(["unexpected", "array"]), "LLM_INVALID_RESPONSE"),
+        (json.dumps(42), "LLM_INVALID_RESPONSE"),
+    ],
+)
+def test_analysis_service_rejects_invalid_enums_missing_fields_and_unexpected_responses(
+    monkeypatch,
+    caplog,
+    bad_payload,
+    expected_code,
+):
+    monkeypatch.setattr(
+        analysis_service,
+        "request_json_completion",
+        lambda *_args: bad_payload,
+    )
+
+    with caplog.at_level("WARNING"):
+        with pytest.raises(LLMServiceError) as error:
+            analysis_service.analyze_project_description(
+                "Build a website for our business.",
+                {},
+            )
+
+    assert error.value.code == expected_code
+    assert error.value.status_code == 502
+    assert f"category={expected_code}" in caplog.text

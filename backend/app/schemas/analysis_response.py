@@ -293,6 +293,226 @@ _CATEGORY_VALUES = {
 }
 _PRIORITY_VALUES = {"high", "medium", "low"}
 
+ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "required": [
+        "projectOverview",
+        "confirmedRequirements",
+        "unclearRequirements",
+        "missingInformation",
+        "contradictions",
+        "constraints",
+        "deadlines",
+        "responsibilities",
+        "potentialDeliverables",
+        "clarificationQuestions",
+        "requirementRelationships",
+    ],
+    "properties": {
+        "projectOverview": {"type": "string"},
+        "confirmedRequirements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "requirement", "evidence", "category"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "requirement": {"type": "string"},
+                    "evidence": {"type": ["string", "null"]},
+                    "category": {"type": "string", "enum": sorted(_CATEGORY_VALUES)},
+                },
+            },
+        },
+        "unclearRequirements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "requirement", "evidence", "reason"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "requirement": {"type": "string"},
+                    "evidence": {"type": ["string", "null"]},
+                    "reason": {"type": "string"},
+                },
+            },
+        },
+        "missingInformation": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "field", "reason"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "field": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+            },
+        },
+        "contradictions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "description", "evidence", "reason"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "description": {"type": "string"},
+                    "evidence": {"type": "array", "items": {"type": "string"}},
+                    "reason": {"type": "string"},
+                },
+            },
+        },
+        "constraints": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "constraint", "evidence"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "constraint": {"type": "string"},
+                    "evidence": {"type": "string"},
+                },
+            },
+        },
+        "deadlines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "deadline", "evidence"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "deadline": {"type": "string"},
+                    "evidence": {"type": "string"},
+                },
+            },
+        },
+        "responsibilities": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "responsibility", "evidence"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "responsibility": {"type": "string"},
+                    "evidence": {"type": "string"},
+                },
+            },
+        },
+        "potentialDeliverables": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "deliverable", "evidence"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "deliverable": {"type": "string"},
+                    "evidence": {"type": "string"},
+                },
+            },
+        },
+        "clarificationQuestions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "question", "relatedField", "priority", "reason"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "question": {"type": "string"},
+                    "relatedField": {"type": "string"},
+                    "priority": {"type": "string", "enum": sorted(_PRIORITY_VALUES)},
+                    "reason": {"type": "string"},
+                },
+            },
+        },
+        "requirementRelationships": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "sourceId",
+                    "targetId",
+                    "type",
+                    "description",
+                    "certainty",
+                    "evidence",
+                ],
+                "properties": {
+                    "id": {"type": "string"},
+                    "sourceId": {"type": "string"},
+                    "targetId": {"type": "string"},
+                    "type": {"type": "string", "enum": sorted(_RELATIONSHIP_TYPES)},
+                    "description": {"type": "string"},
+                    "certainty": {
+                        "type": "string",
+                        "enum": sorted(_RELATIONSHIP_CERTAINTIES),
+                    },
+                    "evidence": {"type": ["string", "null"]},
+                },
+            },
+        },
+    },
+}
+
+
+def normalize_llm_analysis_payload(value: Any) -> Any:
+    """Unwrap benign envelope objects/arrays and normalize enum casing safely."""
+    current = value
+    if isinstance(current, list) and len(current) == 1 and isinstance(current[0], dict):
+        current = current[0]
+    if isinstance(current, dict) and len(current) == 1:
+        for key in ("analysis", "data", "result", "response"):
+            if key in current and isinstance(current[key], dict):
+                current = current[key]
+                break
+    if not isinstance(current, dict):
+        return value
+
+    normalized = dict(current)
+    if normalized.get("requirementRelationships") is None and "requirementRelationships" in normalized:
+        normalized["requirementRelationships"] = []
+
+    section_prefixes = (
+        ("confirmedRequirements", "REQ"),
+        ("unclearRequirements", "UNC"),
+        ("missingInformation", "MIS"),
+        ("contradictions", "CON"),
+        ("constraints", "CST"),
+        ("deadlines", "DDL"),
+        ("responsibilities", "RES"),
+        ("potentialDeliverables", "DEL"),
+        ("clarificationQuestions", "QST"),
+        ("requirementRelationships", "REL"),
+    )
+    for field, prefix in section_prefixes:
+        entries = normalized.get(field)
+        if not isinstance(entries, list):
+            continue
+        next_entries = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                next_entries.append(entry)
+                continue
+            item = dict(entry)
+            raw_id = item.get("id")
+            if isinstance(raw_id, str):
+                match = re.fullmatch(rf"{prefix}-(\d{{1,3}})", raw_id.strip(), re.IGNORECASE)
+                if match:
+                    item["id"] = f"{prefix}-{int(match.group(1)):03d}"
+            if isinstance(item.get("category"), str):
+                cat = item["category"].strip().lower().replace("_", "-")
+                if cat in {"non functional", "nonfunctional"}:
+                    cat = "non-functional"
+                item["category"] = cat
+            if isinstance(item.get("priority"), str):
+                item["priority"] = item["priority"].strip().lower()
+            if isinstance(item.get("type"), str):
+                item["type"] = item["type"].strip().lower().replace("-", "_").replace(" ", "_")
+            if isinstance(item.get("certainty"), str):
+                item["certainty"] = item["certainty"].strip().lower()
+            next_entries.append(item)
+        normalized[field] = next_entries
+    return normalized
+
 
 def _require_text(value: Any, path: str) -> str:
     if not isinstance(value, str) or not value.strip():

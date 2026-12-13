@@ -256,3 +256,38 @@ def test_gemini_provider_logs_safe_diagnostics_without_keys_or_prompt_data(caplo
     assert "AIzaSyTestFakeKey1234567890" not in log_output
     assert "secret-system-prompt" not in log_output
     assert "secret-client-request" not in log_output
+
+
+def test_gemini_provider_passes_response_json_schema_for_analysis_prompt():
+    from app.prompts.analysis_system_prompt import SYSTEM_PROMPT
+    from app.schemas.analysis_response import ANALYSIS_RESPONSE_JSON_SCHEMA
+
+    models = FakeModels(response=SimpleNamespace(text='{"projectOverview":"Ok"}'))
+    provider = make_provider(models)
+
+    provider.generate_json(SYSTEM_PROMPT, '{"projectDescription":"Build a site."}')
+
+    cfg = models.calls[0]["config"].kwargs
+    assert cfg["response_mime_type"] == "application/json"
+    assert cfg["response_json_schema"] == ANALYSIS_RESPONSE_JSON_SCHEMA
+
+
+def test_gemini_provider_skips_thought_parts_in_fallback_extraction():
+    models = FakeModels(
+        response=SimpleNamespace(
+            text=None,
+            candidates=[
+                SimpleNamespace(
+                    content=SimpleNamespace(
+                        parts=[
+                            SimpleNamespace(text="internal reasoning", thought=True),
+                            SimpleNamespace(text='{"projectOverview":"Clean JSON."}'),
+                        ]
+                    )
+                )
+            ],
+        )
+    )
+    provider = make_provider(models)
+
+    assert provider.generate_json("system", "user") == '{"projectOverview":"Clean JSON."}'

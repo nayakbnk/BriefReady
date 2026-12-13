@@ -4,6 +4,7 @@ import logging
 import re
 from typing import Any, Optional
 
+from app.schemas.analysis_response import ANALYSIS_RESPONSE_JSON_SCHEMA
 from app.services.llm_errors import LLMServiceError
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,7 @@ class GeminiProvider:
         collected = [
             part_text
             for part in parts
+            if not getattr(part, "thought", False)
             for part_text in [getattr(part, "text", None)]
             if isinstance(part_text, str) and part_text
         ]
@@ -206,11 +208,19 @@ class GeminiProvider:
                 503,
             )
 
-        config = config_class(
-            system_instruction=system_prompt,
-            response_mime_type="application/json",
-            temperature=0.1,
-        )
+        config_kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "response_mime_type": "application/json",
+            "temperature": 0.1,
+        }
+        if "projectOverview" in system_prompt and "confirmedRequirements" in system_prompt:
+            config_kwargs["response_json_schema"] = ANALYSIS_RESPONSE_JSON_SCHEMA
+
+        try:
+            config = config_class(**config_kwargs)
+        except TypeError:
+            config_kwargs.pop("response_json_schema", None)
+            config = config_class(**config_kwargs)
 
         api_error_class = getattr(self._errors, "APIError", None)
         timeout_exceptions: list[type[BaseException]] = [TimeoutError]
