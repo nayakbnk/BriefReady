@@ -295,6 +295,7 @@ _PRIORITY_VALUES = {"high", "medium", "low"}
 
 ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
     "type": "object",
+    "additionalProperties": False,
     "required": [
         "projectOverview",
         "confirmedRequirements",
@@ -314,6 +315,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "requirement", "evidence", "category"],
                 "properties": {
                     "id": {"type": "string"},
@@ -327,6 +329,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "requirement", "evidence", "reason"],
                 "properties": {
                     "id": {"type": "string"},
@@ -340,6 +343,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "field", "reason"],
                 "properties": {
                     "id": {"type": "string"},
@@ -352,11 +356,16 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "description", "evidence", "reason"],
                 "properties": {
                     "id": {"type": "string"},
                     "description": {"type": "string"},
-                    "evidence": {"type": "array", "items": {"type": "string"}},
+                    "evidence": {
+                        "type": "array",
+                        "minItems": 2,
+                        "items": {"type": "string"},
+                    },
                     "reason": {"type": "string"},
                 },
             },
@@ -365,6 +374,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "constraint", "evidence"],
                 "properties": {
                     "id": {"type": "string"},
@@ -377,6 +387,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "deadline", "evidence"],
                 "properties": {
                     "id": {"type": "string"},
@@ -389,6 +400,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "responsibility", "evidence"],
                 "properties": {
                     "id": {"type": "string"},
@@ -401,6 +413,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "deliverable", "evidence"],
                 "properties": {
                     "id": {"type": "string"},
@@ -413,6 +426,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": ["id", "question", "relatedField", "priority", "reason"],
                 "properties": {
                     "id": {"type": "string"},
@@ -427,6 +441,7 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "required": [
                     "id",
                     "sourceId",
@@ -454,6 +469,19 @@ ANALYSIS_RESPONSE_JSON_SCHEMA: Dict[str, Any] = {
 }
 
 
+def _normalize_finding_id(value: Any, allowed_prefixes: str) -> Any:
+    if not isinstance(value, str):
+        return value
+    match = re.fullmatch(
+        rf"({allowed_prefixes})-(\d{{1,3}})",
+        value.strip(),
+        re.IGNORECASE,
+    )
+    if not match:
+        return value
+    return f"{match.group(1).upper()}-{int(match.group(2)):03d}"
+
+
 def normalize_llm_analysis_payload(value: Any) -> Any:
     """Unwrap benign envelope objects/arrays and normalize enum casing safely."""
     current = value
@@ -471,19 +499,23 @@ def normalize_llm_analysis_payload(value: Any) -> Any:
     if normalized.get("requirementRelationships") is None and "requirementRelationships" in normalized:
         normalized["requirementRelationships"] = []
 
-    section_prefixes = (
-        ("confirmedRequirements", "REQ"),
-        ("unclearRequirements", "UNC"),
-        ("missingInformation", "MIS"),
-        ("contradictions", "CON"),
-        ("constraints", "CST"),
-        ("deadlines", "DDL"),
-        ("responsibilities", "RES"),
-        ("potentialDeliverables", "DEL"),
-        ("clarificationQuestions", "QST"),
-        ("requirementRelationships", "REL"),
+    section_specs = (
+        ("confirmedRequirements", "REQ", {"id", "requirement", "evidence", "category"}),
+        ("unclearRequirements", "UNC", {"id", "requirement", "evidence", "reason"}),
+        ("missingInformation", "MIS", {"id", "field", "reason"}),
+        ("contradictions", "CON", {"id", "description", "evidence", "reason"}),
+        ("constraints", "CST", {"id", "constraint", "evidence"}),
+        ("deadlines", "DDL", {"id", "deadline", "evidence"}),
+        ("responsibilities", "RES", {"id", "responsibility", "evidence"}),
+        ("potentialDeliverables", "DEL", {"id", "deliverable", "evidence"}),
+        ("clarificationQuestions", "QST", {"id", "question", "relatedField", "priority", "reason"}),
+        (
+            "requirementRelationships",
+            "REL",
+            {"id", "sourceId", "targetId", "type", "description", "certainty", "evidence"},
+        ),
     )
-    for field, prefix in section_prefixes:
+    for field, prefix, allowed_keys in section_specs:
         entries = normalized.get(field)
         if not isinstance(entries, list):
             continue
@@ -492,12 +524,16 @@ def normalize_llm_analysis_payload(value: Any) -> Any:
             if not isinstance(entry, dict):
                 next_entries.append(entry)
                 continue
-            item = dict(entry)
-            raw_id = item.get("id")
-            if isinstance(raw_id, str):
-                match = re.fullmatch(rf"{prefix}-(\d{{1,3}})", raw_id.strip(), re.IGNORECASE)
-                if match:
-                    item["id"] = f"{prefix}-{int(match.group(1)):03d}"
+            item = {k: v for k, v in entry.items() if k in allowed_keys}
+            if "id" in item:
+                item["id"] = _normalize_finding_id(item["id"], prefix)
+            if field == "requirementRelationships":
+                for ref_key in ("sourceId", "targetId"):
+                    if ref_key in item:
+                        item[ref_key] = _normalize_finding_id(
+                            item[ref_key],
+                            "REQ|UNC|MIS|CST|DDL|RES|DEL",
+                        )
             if isinstance(item.get("category"), str):
                 cat = item["category"].strip().lower().replace("_", "-")
                 if cat in {"non functional", "nonfunctional"}:

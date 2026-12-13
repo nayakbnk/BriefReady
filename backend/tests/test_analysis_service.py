@@ -192,6 +192,53 @@ def test_analysis_service_unwraps_prose_fences_envelopes_and_normalizes_enums(mo
     assert result["requirementRelationships"] == []
 
 
+def test_analysis_service_strips_unexpected_extra_fields_on_items_like_deliverable_category(
+    monkeypatch,
+):
+    payload = valid_analysis()
+    payload["confirmedRequirements"] = [
+        {
+            "id": "REQ-001",
+            "requirement": "Track daily expenses.",
+            "evidence": "track daily expenses",
+            "category": "functional",
+        }
+    ]
+    payload["potentialDeliverables"] = [
+        {
+            "id": "DEL-001",
+            "deliverable": "Mobile app",
+            "evidence": "Build a simple mobile app",
+            "category": "functional",
+        }
+    ]
+    payload["requirementRelationships"] = [
+        {
+            "id": "rel-1",
+            "sourceId": "req-1",
+            "targetId": "del-1",
+            "type": "related_to",
+            "description": "Mobile app deliverable supports requirement.",
+            "certainty": "explicit",
+            "evidence": "Build a simple mobile app",
+        }
+    ]
+    monkeypatch.setattr(
+        analysis_service,
+        "request_json_completion",
+        lambda *_args: json.dumps(payload),
+    )
+
+    result = analysis_service.analyze_project_description(
+        "Build a simple mobile app to track daily expenses.",
+        {},
+    )
+    assert len(result["potentialDeliverables"]) == 1
+    assert result["potentialDeliverables"][0]["deliverable"] == "Mobile app"
+    assert result["requirementRelationships"][0]["sourceId"] == "REQ-001"
+    assert result["requirementRelationships"][0]["targetId"] == "DEL-001"
+
+
 @pytest.mark.parametrize(
     ("bad_payload", "expected_code"),
     [

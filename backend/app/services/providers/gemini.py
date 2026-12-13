@@ -218,7 +218,7 @@ class GeminiProvider:
 
         try:
             config = config_class(**config_kwargs)
-        except TypeError:
+        except (TypeError, ValueError):
             config_kwargs.pop("response_json_schema", None)
             config = config_class(**config_kwargs)
 

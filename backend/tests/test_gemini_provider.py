@@ -291,3 +291,34 @@ def test_gemini_provider_skips_thought_parts_in_fallback_extraction():
     provider = make_provider(models)
 
     assert provider.generate_json("system", "user") == '{"projectOverview":"Clean JSON."}'
+
+
+def test_gemini_provider_falls_back_when_sdk_rejects_response_json_schema():
+    from app.prompts.analysis_system_prompt import SYSTEM_PROMPT
+
+    class StrictConfig:
+        def __init__(self, **kwargs):
+            if "response_json_schema" in kwargs:
+                raise ValueError("Extra inputs are not permitted")
+            self.kwargs = kwargs
+
+    class StrictTypes:
+        GenerateContentConfig = StrictConfig
+        HttpOptions = FakeHttpOptions
+
+    models = FakeModels(response=SimpleNamespace(text='{"projectOverview":"Fallback OK"}'))
+    provider = GeminiProvider(
+        api_key="test-key-not-used",
+        model="gemini-3.5-flash-lite",
+        timeout=30,
+        sdk=SimpleNamespace(),
+        types_module=StrictTypes,
+        errors_module=FakeErrors,
+        httpx_module=FakeHttpx,
+        client=SimpleNamespace(models=models),
+    )
+
+    assert provider.generate_json(SYSTEM_PROMPT, '{"projectDescription":"Build a site."}') == (
+        '{"projectOverview":"Fallback OK"}'
+    )
+    assert "response_json_schema" not in models.calls[0]["config"].kwargs
