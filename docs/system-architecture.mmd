@@ -1,0 +1,87 @@
+%%{init: {
+  "theme": "base",
+  "themeVariables": {
+    "fontFamily": "Arial, Helvetica, sans-serif",
+    "fontSize": "15px",
+    "primaryColor": "#FFFFFF",
+    "primaryTextColor": "#202020",
+    "primaryBorderColor": "#202020",
+    "lineColor": "#202020",
+    "secondaryColor": "#F8F5EC",
+    "tertiaryColor": "#FFFFFF"
+  },
+  "flowchart": {
+    "curve": "basis",
+    "nodeSpacing": 20,
+    "rankSpacing": 36,
+    "padding": 14
+  }
+}}%%
+flowchart LR
+    classDef userNode fill:#F2C94C,stroke:#202020,stroke-width:2px,color:#202020
+    classDef feNode fill:#FFFFFF,stroke:#202020,stroke-width:1.5px,color:#202020
+    classDef beNode fill:#FFFFFF,stroke:#202020,stroke-width:1.5px,color:#202020
+    classDef aiNode fill:#EBF5EC,stroke:#202020,stroke-width:1.5px,color:#202020
+    classDef outNode fill:#FFFDF7,stroke:#202020,stroke-width:1.5px,color:#202020
+    classDef infraNode fill:#ECECEC,stroke:#202020,stroke-width:1.5px,color:#202020
+
+    subgraph FE["Frontend Layer"]
+        User["User"]:::userNode
+        ReactApp["React 18 Application\nTypeScript, Vite,\nTailwind CSS, React Router"]:::feNode
+        ApiSvc["API Service Layer\napi.ts, briefApi.ts,\nartifacts & exports"]:::feNode
+        User -->|"1. Enter description\n9. Edit or resolve"| ReactApp
+        ReactApp --> ApiSvc
+    end
+
+    subgraph BE["Backend Layer (Python + Flask)"]
+        FlaskApp["Flask App &\nREST API Routes\n/health, /analyze, /brief,\n/deliverables, /questions,\n/resolve, /exports/*"]:::beNode
+        InputVal["Input Validation &\nAnalysis Service\nrequest_validator.py\nanalysis_service.py"]:::beNode
+        LlmGemini["LLM Dispatcher &\nGemini Provider\nllm_service.py\nproviders/gemini.py"]:::beNode
+        FlaskApp -->|"3. Route & validate"| InputVal
+        InputVal -->|"4. Dispatch LLM"| LlmGemini
+    end
+
+    subgraph AI["AI and Processing Layer"]
+        GeminiModel["Google Gemini AI\nStructured JSON\nResponse Generation"]:::aiNode
+        ExtractSchema["Response Extraction,\nNormalisation &\nSchema Validation"]:::aiNode
+        VerifyContra["Evidence Verification &\nContradiction /\nRelationship Analysis"]:::aiNode
+        GeminiModel -->|"6. JSON response"| ExtractSchema
+        ExtractSchema -->|"7. Normalise, validate,\nverify & correlate"| VerifyContra
+    end
+
+    subgraph OUT["Output Layer"]
+        OutAnalysis["Structured Requirement\nAnalysis"]:::outNode
+        OutBrief["Editable Project Brief"]:::outNode
+        OutDeliv["Deliverables"]:::outNode
+        OutQuest["Clarification Questions"]:::outNode
+        OutPdf["PDF Export (ReportLab)"]:::outNode
+        OutDocx["DOCX Export (python-docx)"]:::outNode
+    end
+
+    subgraph INFRA["Infrastructure Layer"]
+        Vercel["Vercel Frontend Hosting\nhttps://brief-ready-eta.vercel.app/"]:::infraNode
+        Render["Render Backend Hosting\nhttps://briefready-uivz.onrender.com"]:::infraNode
+        GeminiInfra["Gemini API Integration\nBackend-only LLM_API_KEY"]:::infraNode
+        Vercel -. "Frontend -> Backend (/api)" .-> Render
+        Render -. "Backend -> Gemini API (HTTPS)" .-> GeminiInfra
+    end
+
+    ApiSvc -->|"2. Frontend -> Backend (/api/*)"| FlaskApp
+    LlmGemini -->|"5. Backend -> Gemini API\n(google-genai)"| GeminiModel
+    VerifyContra -->|"8a. Verified output"| OutAnalysis
+    OutAnalysis -.->|"8b. Return results"| ReactApp
+    FlaskApp -->|"10. Artifact & export APIs"| OutBrief
+    FlaskApp --> OutDeliv
+    FlaskApp --> OutQuest
+    FlaskApp --> OutPdf
+    FlaskApp --> OutDocx
+
+    Vercel -.-> ReactApp
+    Render -.-> FlaskApp
+    GeminiInfra -.-> GeminiModel
+
+    style INFRA fill:#F5F5F5,stroke:#202020,stroke-width:2px,color:#202020
+    style FE fill:#F8F5EC,stroke:#202020,stroke-width:2px,color:#202020
+    style BE fill:#F8F5EC,stroke:#202020,stroke-width:2px,color:#202020
+    style AI fill:#F2F8F3,stroke:#202020,stroke-width:2px,color:#202020
+    style OUT fill:#FFFDF7,stroke:#202020,stroke-width:2px,color:#202020

@@ -1,255 +1,808 @@
-# BriefReady
+# BriefReady — AI-Powered Project Requirement Analysis Platform
 
-BriefReady is an AI-assisted project requirement analysis and brief generation platform. It is intended to turn vague, incomplete, and informal client requests into structured project briefs.
+**Transform vague project ideas into clear, structured, and actionable project requirements.**
 
-## Purpose
+BriefReady is an AI-powered project requirement analysis platform that converts unstructured natural-language project descriptions into structured, evidence-based project briefs.
 
-Informal project requests often omit important decisions or use ambiguous language. Treating guesses as agreed scope can lead to rework and misaligned expectations. BriefReady helps teams separate source-supported requirements from unclear wording, missing information, contradictions, and unsupported interpretations.
+It helps users understand what a project actually requires by extracting requirements, identifying ambiguities, highlighting missing decisions, detecting potential contradictions, and generating structured deliverables and clarification questions.
 
-The workspace identifies confirmed and unclear requirements, missing details, evidence quotations, deliverables, constraints, deadlines, responsibilities, and prioritised client clarification questions.
+Instead of manually interpreting lengthy or unclear project descriptions, users can use BriefReady to organise project information into a more understandable and actionable format.
 
-## Technology stack
+---
 
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, and Lucide React
-- **Backend:** Python, Flask, Flask-CORS, ReportLab (PDF), and python-docx (DOCX)
-- **AI analysis:** Configurable OpenAI or OpenAI-compatible API with backend-only credentials and validated structured JSON responses
-- **Testing:** Vitest for the frontend and Pytest for the backend
+## Table of Contents
 
-## Architecture
+1. [Overview](#1-overview)
+2. [Problem Statement](#2-problem-statement)
+3. [Solution](#3-solution)
+4. [Features](#4-features)
+5. [Technology Stack](#5-technology-stack)
+6. [System Architecture](#6-system-architecture)
+7. [Application Workflow](#7-application-workflow)
+8. [Project Structure](#8-project-structure)
+9. [Installation and Setup](#9-installation-and-setup)
+10. [Environment Configuration](#10-environment-configuration)
+11. [API Documentation](#11-api-documentation)
+12. [AI Analysis and Validation](#12-ai-analysis-and-validation)
+13. [Testing and Quality Assurance](#13-testing-and-quality-assurance)
+14. [Deployment](#14-deployment)
+15. [Limitations](#15-limitations)
+16. [Future Roadmap](#16-future-roadmap)
+17. [Contributing](#17-contributing)
+18. [License](#18-license)
 
-The frontend and backend are separate applications. The React app validates input locally, then sends the original description to Flask through `POST /api/analyze`. The backend validates the request, calls a configured LLM provider through a provider adapter, validates the returned analysis structure, independently checks evidence against the original text, classifies findings, and responds with JSON. Evidence matching and contradiction analysis are separate validators; routes, analysis orchestration, provider access, response schemas, prompts, and API response helpers remain modular. Request bodies are capped at 256 KiB, individual project descriptions at 10,000 characters, and API successes and errors use consistent JSON envelopes.
+---
 
-All frontend requests use one API client configured by `VITE_API_BASE_URL`. It validates response structures, reports backend and network errors, and applies request timeouts; the dashboard uses `GET /api/health` to show backend connectivity. Evidence verification is part of `POST /api/analyze` and is not exposed as a separate endpoint.
+## 1. Overview
 
-After analysis, the frontend keeps the original request and verified response in in-memory application state for the current browser session. `POST /api/brief` receives that pair, reconstructs the supported analysis input, and independently reruns evidence verification before producing a deterministic brief. It does not call the LLM or treat the client-supplied verification metadata as authoritative. The `/brief` editor keeps the generated brief separate from user edits, provides section-level resets and clipboard copying, and does not persist edits to a database or `localStorage`.
+Project requirements are often communicated through informal conversations, lengthy descriptions, or incomplete documentation. Such descriptions may contain vague statements, missing information, conflicting expectations, and decisions that have not yet been finalised.
 
-The `/deliverables` and `/questions` pages use the same original request and analysis. Their `POST /api/deliverables` and `POST /api/questions` endpoints independently rerun verification before generating checklist items or clarification questions; neither endpoint makes another LLM call. Only verified confirmed requirements can produce generated checklist items, while questions are derived from verified missing or unclear information, source-supported contradictions, and source-backed unsupported interpretations. Generated data remains separate from checklist status and user-added items, as well as question resolution and notes. All of these states are held in application memory for the current session.
+BriefReady addresses this challenge using artificial intelligence.
 
-LLM credentials are read only by the backend. No database, authentication, project history, or mock analysis fallback is included. A request is sent to the provider configured by the operator; do not submit confidential client information unless permitted by the provider and your organization's data-handling requirements.
+Users provide a natural-language project description, and the platform analyses it to produce structured requirements, an editable project brief, project deliverables, and prioritised clarification questions.
 
-## Folder structure
+The platform focuses on making project requirements easier to understand, review, validate, and communicate before development begins.
+
+**Live Application:** https://brief-ready-eta.vercel.app/
+
+**Backend:** https://briefready-uivz.onrender.com
+
+---
+
+## 2. Problem Statement
+
+Unclear project requirements are one of the common challenges in software development and project management.
+
+Project descriptions frequently contain:
+
+- Ambiguous or vague statements.
+- Incomplete functional requirements.
+- Missing technical and business decisions.
+- Contradictory expectations.
+- Unspecified deliverables.
+- Unclear project constraints.
+- Requirements that need further clarification.
+
+Manually identifying these issues can be time-consuming and may lead to misunderstandings between clients, developers, and project teams.
+
+There is a need for a system that can analyse unstructured project descriptions and transform them into organised, traceable, and actionable information.
+
+---
+
+## 3. Solution
+
+BriefReady provides an AI-powered workflow for analysing project descriptions and organising their requirements.
+
+The user submits a project description through the web application. The backend processes the request using the Gemini AI model and converts the response into a structured format.
+
+The application then presents the extracted information, allowing users to review and edit requirements, resolve unclear items, and generate project documentation.
+
+BriefReady aims to reduce ambiguity, improve requirement understanding, and make early-stage project planning more systematic.
+
+---
+
+## 4. Features
+
+### AI-Powered Requirement Analysis
+- Accepts natural-language project descriptions.
+- Uses Google Gemini AI to analyse project information.
+- Extracts individual project requirements.
+- Classifies requirements into structured categories.
+- Identifies vague and unclear requirements.
+- Detects missing decisions and incomplete information.
+
+### Requirement Traceability and Validation
+- Links extracted requirements to evidence from the original description.
+- Identifies potential contradictions between requirements.
+- Analyses relationships and dependencies between requirements.
+- Validates AI-generated responses against a defined response schema.
+- Normalises unexpected response structures.
+- Marks unresolved decisions for confirmation rather than inventing answers.
+
+### Interactive Project Brief
+- Generates structured project briefs.
+- Allows users to edit extracted requirements.
+- Allows users to resolve unclear requirements.
+- Keeps unresolved information identifiable.
+- Organises project information into a more understandable format.
+
+### Project Planning Outputs
+- Generates structured project deliverables.
+- Generates prioritised clarification questions.
+- Helps identify information that should be confirmed before development.
+
+### Document Export
+- Exports generated project documentation as PDF.
+- Exports generated project documentation as DOCX.
+- Supports copying generated content.
+
+### Reliability and Error Handling
+- Validates API inputs.
+- Validates structured AI responses.
+- Handles malformed and unexpected AI output.
+- Provides API error handling and diagnostic logging.
+
+---
+
+## 5. Technology Stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| Frontend | React 18 | User interface |
+| Frontend language | TypeScript | Type-safe application development |
+| Build tool | Vite | Frontend development and production builds |
+| Styling | Tailwind CSS | Responsive UI styling |
+| Routing | React Router | Frontend navigation |
+| Backend | Python | Backend implementation |
+| Backend framework | Flask | REST API development |
+| AI model | Google Gemini | Natural-language requirement analysis |
+| AI SDK | Google Gen AI Python SDK | Gemini API integration |
+| Backend testing | pytest | Automated backend testing |
+| Frontend testing | Vitest | Frontend unit testing |
+| Frontend hosting | Vercel | Frontend deployment |
+| Backend hosting | Render | Backend deployment |
+
+---
+
+## 6. System Architecture
+
+BriefReady follows a frontend-backend architecture in which the React application communicates with a Flask REST API. The backend coordinates AI-based requirement analysis, response validation, and document generation.
+
+### Architecture Diagram
+
+```mermaid
+flowchart TB
+    U["User"]
+
+    subgraph FRONTEND["Frontend Layer - Vercel"]
+        UI["React 18 Application"]
+        ROUTER["React Router"]
+        COMPONENTS["TypeScript UI Components"]
+        API["Frontend API Service"]
+        UI --> ROUTER
+        ROUTER --> COMPONENTS
+        COMPONENTS --> API
+    end
+
+    subgraph BACKEND["Backend Layer - Render"]
+        FLASK["Flask Application"]
+        ROUTES["REST API Routes"]
+        VALIDATION["Input Validation"]
+        ANALYSIS["Analysis Service"]
+        DISPATCHER["LLM Dispatcher"]
+        PROVIDER["Gemini Provider"]
+
+        FLASK --> ROUTES
+        ROUTES --> VALIDATION
+        VALIDATION --> ANALYSIS
+        ANALYSIS --> DISPATCHER
+        DISPATCHER --> PROVIDER
+    end
+
+    subgraph AI["AI Processing Layer"]
+        GEMINI["Google Gemini AI"]
+        EXTRACTION["Response Extraction"]
+        NORMALISATION["JSON Normalisation"]
+        SCHEMA["Analysis Response Schema Validation"]
+        EVIDENCE["Evidence Verification"]
+        CONTRADICTIONS["Contradiction and Relationship Analysis"]
+
+        GEMINI --> EXTRACTION
+        EXTRACTION --> NORMALISATION
+        NORMALISATION --> SCHEMA
+        SCHEMA --> EVIDENCE
+        EVIDENCE --> CONTRADICTIONS
+    end
+
+    subgraph OUTPUT["Application Outputs"]
+        REQUIREMENTS["Structured Requirements"]
+        BRIEF["Editable Project Brief"]
+        DELIVERABLES["Project Deliverables"]
+        QUESTIONS["Clarification Questions"]
+        PDF["PDF Export"]
+        DOCX["DOCX Export"]
+    end
+
+    U --> UI
+    API -->|"HTTP REST API"| FLASK
+    PROVIDER -->|"Gemini API Request"| GEMINI
+    CONTRADICTIONS --> ANALYSIS
+    ANALYSIS --> REQUIREMENTS
+    REQUIREMENTS --> BRIEF
+    REQUIREMENTS --> DELIVERABLES
+    REQUIREMENTS --> QUESTIONS
+    BRIEF --> PDF
+    BRIEF --> DOCX
+    BRIEF --> API
+    DELIVERABLES --> API
+    QUESTIONS --> API
+```
+
+### Architecture Components
+
+**1. Frontend Layer**
+
+The React frontend provides the user interface for submitting project descriptions, viewing analysis results, editing requirements, resolving unclear items, and accessing generated documents.
+
+**2. Backend Layer**
+
+The Flask backend exposes REST API endpoints and coordinates the application's processing logic. It receives requests, validates inputs, invokes the analysis service, and returns structured responses.
+
+**3. Analysis Service**
+
+The analysis service coordinates the requirement analysis workflow and communicates with the configured LLM provider through the LLM dispatcher.
+
+**4. Gemini Provider**
+
+The Gemini provider integrates with Google's Gemini AI through the official Google Gen AI Python SDK.
+
+**5. Validation Layer**
+
+The response validation pipeline extracts and normalises AI responses, validates them against the expected schema, and performs evidence and contradiction checks.
+
+**6. Output Layer**
+
+The application produces structured requirements, project briefs, deliverables, clarification questions, and downloadable PDF and DOCX documents.
+
+### Infrastructure
+
+- Frontend application: Vercel.
+- Backend application: Render.
+- AI processing: Google Gemini API.
+
+---
+
+## 7. Application Workflow
+
+The application follows this workflow:
+
+1. The user opens the BriefReady web application.
+2. The user enters a natural-language project description.
+3. The frontend sends the description to the Flask backend.
+4. The backend validates the incoming request.
+5. The analysis service invokes the LLM dispatcher.
+6. The Gemini provider sends the analysis request to Google Gemini.
+7. Gemini generates a structured response.
+8. The backend extracts and normalises the response.
+9. The response is validated against the analysis schema.
+10. Evidence verification and contradiction analysis are performed.
+11. Structured results are returned to the frontend.
+12. The user reviews and edits requirements.
+13. The user resolves unclear information where possible.
+14. The application generates project briefs, deliverables, and clarification questions.
+15. Users can export supported documents as PDF or DOCX.
+
+---
+
+## 8. Project Structure
+
+The following is a high-level representation of the project organisation. Refer to the repository for the exact files and directories.
 
 ```text
 BriefReady/
-├── .github/
-│   └── copilot-instructions.md
-├── .gitignore
+│
 ├── frontend/
-│   ├── .env.example
-│   ├── vercel.json
-│   ├── package.json
-│   ├── package-lock.json
-│   ├── public/
-│   └── src/
-│       ├── assets/
-│       ├── components/
-│       │   ├── common/
-│       │   │   └── AppErrorBoundary.tsx
-│       │   ├── layout/
-│       │   ├── analysis/
-│       │   ├── brief/
-│       │   └── checklist/
-│       ├── pages/
-│       ├── layouts/
-│       ├── contexts/
-│       ├── hooks/
-│       ├── services/
-│       │   └── analysisArtifactsApi.ts
-│       ├── types/
-│       ├── utils/
-│       └── styles/
-├── backend/
-│   ├── .env.example
-│   ├── requirements.txt
-│   ├── run.py
-│   ├── app/
-│   │   ├── routes/
-│   │   │   └── document_exports.py
+│   ├── src/
 │   │   ├── services/
-│   │   │   └── document_export_service.py
-│   │   ├── validators/
-│   │   ├── prompts/
+│   │   │   └── api.ts
+│   │   ├── components/
+│   │   ├── pages/
+│   │   └── ...
+│   │
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── ...
+│
+├── backend/
+│   ├── app/
 │   │   ├── schemas/
-│   │   │   └── document_export.py
-│   │   └── utils/
+│   │   │   └── analysis_response.py
+│   │   ├── services/
+│   │   │   ├── providers/
+│   │   │   │   └── gemini.py
+│   │   │   └── analysis_service.py
+│   │   ├── ...
+│   │   └── __init__.py
+│   │
+│   ├── config/
+│   │   └── settings.py
 │   ├── tests/
-│   └── config/
-├── render.yaml
+│   ├── requirements.txt
+│   └── run.py
+│
+├── .gitignore
 └── README.md
 ```
 
-## Initial setup (Windows CMD)
+**Frontend:** Contains the React application, UI components, pages, and API communication services.
 
-Prerequisites: Node.js/npm and Python installed and available on `PATH`.
+**Backend:** Contains Flask application logic, REST API routes, analysis services, AI provider integration, schemas, configuration, and tests.
 
-### Frontend
+**Tests:** Contains automated backend and frontend tests.
+
+---
+
+## 9. Installation and Setup
+
+Follow these instructions to run BriefReady locally.
+
+### Prerequisites
+
+Install the following:
+
+- Git
+- Python (compatible with the backend project configuration)
+- Node.js and npm
+- A Google Gemini API key
+
+### Step 1: Clone the repository
+
+```bash
+git clone <YOUR_PUBLIC_GITHUB_REPOSITORY_URL>
+```
+
+Navigate into the project:
+
+```bash
+cd BriefReady
+```
+
+### Step 2: Set up the backend
+
+Navigate to the backend directory:
+
+```bash
+cd backend
+```
+
+Create a Python virtual environment:
+
+```bash
+python -m venv .venv
+```
+
+Activate the environment on Windows CMD:
 
 ```cmd
-cd /d C:\Users\Bhagya123\Documents\GitHub\BriefReady\frontend
+.venv\Scripts\activate
+```
+
+On macOS or Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Install backend dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Configure the backend environment variables as described in the next section.
+
+Start the backend:
+
+```bash
+python run.py
+```
+
+The local backend is expected to be available at:
+
+```text
+http://127.0.0.1:5000
+```
+
+### Step 3: Set up the frontend
+
+Open another terminal and navigate to the frontend directory:
+
+```bash
+cd frontend
+```
+
+Install dependencies:
+
+```bash
 npm install
-copy .env.example .env
+```
+
+Create the frontend environment file and configure:
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:5000/api
+```
+
+Start the development server:
+
+```bash
 npm run dev
 ```
 
-Vite starts the frontend development server and prints its local URL.
+The frontend is generally available at:
 
-The Vite build performs TypeScript project checks and creates the production site in `frontend\dist`. Run the build and test suite from the `frontend` directory with:
-
-```cmd
-npm run build
-npm test -- --run
+```text
+http://localhost:5173
 ```
 
-### Backend
+Keep both the backend and frontend development servers running while using the local application.
 
-Open a second CMD window:
+---
 
-```cmd
-cd /d C:\Users\Bhagya123\Documents\GitHub\BriefReady\backend
-py -m venv ..\.venv
-..\.venv\Scripts\activate.bat
-py -m pip install -r requirements.txt
-copy .env.example .env
-py run.py
+## 10. Environment Configuration
+
+BriefReady uses environment variables to configure backend services and frontend API communication.
+
+### Backend Configuration
+
+Configure the following variables in the backend environment, according to the application's settings:
+
+| Variable | Purpose | Example |
+|---|---|---|
+| `LLM_PROVIDER` | Selects the AI provider | `gemini` |
+| `LLM_MODEL` | Configures the Gemini model | `gemini-3.5-flash-lite` |
+| `LLM_API_KEY` | Authenticates with the Gemini API | `your_gemini_api_key` |
+| `FLASK_DEBUG` | Controls Flask debug mode | `false` |
+| `FRONTEND_ORIGINS` | Allowed frontend origins for CORS | `http://localhost:5173` |
+
+### Frontend Configuration
+
+| Variable | Purpose | Example |
+|---|---|---|
+| `VITE_API_BASE_URL` | Backend API base URL | `http://127.0.0.1:5000/api` |
+
+The actual environment variables should be verified against the current backend configuration before deployment.
+
+### Security Notes
+
+- Never commit `.env` files to GitHub.
+- Never expose Gemini API keys in frontend code.
+- Never use `VITE_` variables for private credentials.
+- Store production secrets in the backend hosting environment.
+- Keep `.env.example` files limited to placeholder values.
+
+---
+
+## 11. API Documentation
+
+BriefReady exposes REST API endpoints through its Flask backend.
+
+The following endpoints represent the application's implemented API surface.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Checks backend health |
+| POST | `/api/analyze` | Analyses project descriptions |
+| POST | `/api/brief` | Generates a structured project brief |
+| POST | `/api/deliverables` | Generates project deliverables |
+| POST | `/api/questions` | Generates clarification questions |
+| POST | `/api/requirements/resolve` | Resolves unclear requirements |
+| POST | `/api/exports/pdf` | Generates PDF exports |
+| POST | `/api/exports/docx` | Generates DOCX exports |
+
+### Health Check
+
+```http
+GET /api/health
 ```
 
-The Flask development API defaults to `http://127.0.0.1:5000`; its endpoints are `GET /api/health`, `POST /api/analyze`, `POST /api/brief`, `POST /api/deliverables`, `POST /api/questions`, `POST /api/exports/pdf`, and `POST /api/exports/docx`. `py run.py` uses Flask's development server and is for local development only. Review `backend\.env` and configure the provider settings below before making analysis requests. The health endpoint checks API availability; it does not expose or validate provider configuration.
+Used to check backend availability.
 
-Run the backend tests from the `backend` directory with:
+### Requirement Analysis
 
-```cmd
-py -m pytest
+```http
+POST /api/analyze
 ```
 
-## Environment configuration
+Processes a project description and returns structured requirement analysis.
 
-Set `VITE_API_BASE_URL` in `frontend/.env` to the backend API prefix, for example `http://127.0.0.1:5000/api`. This public URL is compiled into the frontend build and is not a secret. Use `frontend/.env.example` as the template and `backend/.env.example` for server settings. Never put LLM credentials in frontend variables; Vite variables are exposed to browser code. Do not commit populated `.env` files.
+### Project Brief Generation
 
-### LLM provider configuration
-
-Set these variables in `backend\.env`:
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `LLM_PROVIDER` | Yes | `openai` or `openai_compatible` |
-| `LLM_API_KEY` | Yes | API credential for the provider; backend only |
-| `LLM_MODEL` | Yes | Model identifier supported by the selected provider |
-| `LLM_BASE_URL` | For `openai_compatible` | Provider's OpenAI-compatible API base URL |
-| `LLM_TIMEOUT_SECONDS` | No | Positive request timeout up to 300 seconds; defaults to 30 |
-
-Obtain the API key from the account/dashboard for the provider you choose, and use that provider's documentation to select a model identifier. For an OpenAI-compatible service, set its API base URL and ensure the service supports Chat Completions with JSON-object response format. Use HTTPS for remote endpoints; HTTP is accepted only for local loopback services. The backend uses the official OpenAI Python SDK; provider-specific requests stay behind the backend adapter. Do not put keys in `frontend/.env`, `VITE_*` variables, source files, or documentation.
-
-The `.env.example` intentionally contains an empty key and model. Copy it to `.env`, then fill in the values locally. With no valid provider configuration, `/api/analyze` returns a configuration error; it never substitutes mock analysis. Provider errors are returned as safe, user-facing API errors without raw provider responses, credentials, or stack traces.
-
-### Analysis response
-
-A successful `POST /api/analyze` response uses the standard envelope:
-
-```json
-{
-  "success": true,
-  "message": "Project request analyzed successfully.",
-  "data": {
-    "projectOverview": "Short summary grounded in the request",
-    "confirmedRequirements": [
-      {
-        "id": "REQ-001",
-        "requirement": "A website is requested",
-        "evidence": "Build a website",
-        "category": "functional",
-        "status": "confirmed",
-        "verification": {
-          "quoteFound": true,
-          "matchType": "exact",
-          "interpretationSupported": true,
-          "matchedEvidence": "Build a website",
-          "status": "confirmed",
-          "reason": "The source quotation is present and the requirement's key terms are supported."
-        }
-      }
-    ],
-    "unclearRequirements": [],
-    "missingInformation": [],
-    "unverifiedRequirements": [],
-    "contradictions": [],
-    "constraints": [],
-    "deadlines": [],
-    "responsibilities": [],
-    "potentialDeliverables": [],
-    "clarificationQuestions": []
-  }
-}
+```http
+POST /api/brief
 ```
 
-All response arrays are present, including `unverifiedRequirements`. Confirmed and unclear requirements include source-mapped evidence and verification metadata. Missing information is kept separate from unclear findings. Contradictions are returned only when source-based date, quantity, or opposing-instruction checks support them; unsupported LLM-proposed contradictions are placed in `unverifiedRequirements`. Non-empty entries use the ID prefixes and fields enforced by `backend/app/schemas/analysis_response.py`. Input must contain at least 20 non-whitespace characters and be no longer than 10,000 characters; the original description is preserved for the provider request.
+Generates a structured project brief.
 
-### Evidence verification and classification
+### Deliverables Generation
 
-The backend first looks for an exact evidence substring. Only if that fails does it compare case-folded text with collapsed whitespace; punctuation is not normalized, and normalized matches are mapped back to the original source span. Unsupported quotations or interpretations are kept out of the confirmed section. Subjective language is classified as unclear; when a known field is mentioned only vaguely, it is moved to unclear rather than reported as absent. Fields without a matching specific value or relevant date can remain missing.
+```http
+POST /api/deliverables
+```
 
-This independent layer uses conservative lexical rules; it is not a semantic entailment engine and cannot guarantee that every supported-looking interpretation is correct or detect every possible contradiction. A quote match proves only that the words appear in the request. Users must review findings and confirm their meaning with the client. The UI distinguishes matched source evidence from quotations supplied by the AI that were not confirmed.
+Generates a structured list of project deliverables.
 
-### Editable project brief
+### Clarification Questions
 
-Open `/brief` after completing an analysis. The endpoint returns a structured project brief with an overview, objectives, re-verified requirements, potential deliverables, constraints, deadlines, responsibilities, acceptance criteria, unclear requirements, and missing information. Unsupported AI findings are excluded, potential deliverables remain explicitly potential, and fields without source support are marked `To be confirmed`. The brief is a deterministic projection of verified analysis rather than a second AI-generated interpretation.
+```http
+POST /api/questions
+```
 
-The editor allows the title, overview, and list-item wording to be changed, supports adding user-created entries and removing those entries, and can reset an individual section to its generated version. Evidence quotations remain visible for source-backed items. Editing a confirmed item does not re-verify the edited wording, and new user-created entries are marked as unverified. The copy action includes all sections, notes, statuses, and available evidence. Edits live only in application memory; leaving the page keeps them for this session, while reload/close warns if edits are unsaved. Starting another analysis asks before replacing edited brief, deliverables, or question data.
+Generates questions to clarify missing or ambiguous requirements.
 
-`POST /api/brief` accepts the original request in `projectDescription` and the complete Phase 5 response in `analysis`; abbreviated analysis data is rejected. A successful response places `projectBrief` inside the standard `data` envelope. Its fields are `title`, `overview`, `objectives`, `confirmedRequirements`, `functionalRequirements`, `potentialDeliverables`, `constraints`, `deadlines`, `milestones`, `responsibilities`, `acceptanceCriteria`, `unclearRequirements`, and `missingInformation`. Each list item contains an ID, optional source ID, text, status (`confirmed`, `unclear`, `potential`, or `missing`), optional evidence quotation, and optional note.
+### Requirement Resolution
 
-### Deliverables checklist and clarification questions
+```http
+POST /api/requirements/resolve
+```
 
-After analysis, `/deliverables` calls `POST /api/deliverables` with the original `projectDescription` and complete verified `analysis`. The endpoint rebuilds candidate findings without trusting client verification fields and reruns the evidence verifier. It creates one pending item per confirmed requirement with its source requirement ID and matched original quotation. Potential deliverables and unverified findings are never promoted to checklist entries. The page supports completion tracking, adding/editing/removing user-created items, dynamic progress, and copying the checklist; user items are labeled unconfirmed.
+Processes user-provided clarification or resolution information.
 
-The `/questions` page calls `POST /api/questions` with the same analysis input and verification safeguards. It generates deduplicated questions from missing fields, unclear requirements, contradictions independently detected in the source, and unsupported interpretations only when their evidence quotation is present in the source. Priority is assigned using the question's actual field or wording. The page supports priority filters, resolution status, session-only notes, and copying questions.
+### PDF Export
 
-Both endpoints return the standard JSON success/error envelope and reject incomplete or invalid analysis. Checklist items, completion states, generated questions, resolution states, and notes are shared between routes through in-memory application state; they are not saved to a database or browser storage and are cleared when a new analysis is started.
+```http
+POST /api/exports/pdf
+```
 
-The Brief page can export the current session as PDF or editable DOCX through `POST /api/exports/pdf` and `POST /api/exports/docx`. If the checklist or questions have not yet been generated in this session, the page calls their existing deterministic endpoints before exporting; existing completion states, user-added items, question resolutions, and notes are retained. The backend independently re-verifies the original analysis and uses it as the trusted baseline: changed brief wording is marked unverified, user-created checklist entries remain unconfirmed, and generated evidence is included only when it still matches. Files are created in memory and returned as attachments; no export files are retained on the server.
+Generates a PDF document.
 
-### API endpoints
+### DOCX Export
 
-All endpoints are under the configured API base URL (locally, `http://127.0.0.1:5000/api`). Successful responses use `{ "success": true, "message": "...", "data": ... }`; failures use `{ "success": false, "message": "...", "errors": [...] }`.
+```http
+POST /api/exports/docx
+```
 
-| Method | Path | Request | Response data |
-| --- | --- | --- | --- |
-| `GET` | `/health` | None | `{ "status": "ok" }`; confirms API availability only |
-| `POST` | `/analyze` | `{ "projectDescription": string }` | Verified analysis categories and evidence; verification is part of this operation |
-| `POST` | `/brief` | `{ "projectDescription": string, "analysis": ProjectAnalysis }` | `{ "projectBrief": ProjectBrief }` |
-| `POST` | `/deliverables` | `{ "projectDescription": string, "analysis": ProjectAnalysis }` | `{ "deliverables": DeliverableItem[] }` |
-| `POST` | `/questions` | `{ "projectDescription": string, "analysis": ProjectAnalysis }` | `{ "questions": ClientClarificationQuestion[] }` |
-| `POST` | `/exports/pdf` | Original description, analysis, edited brief, current deliverables and question states | PDF attachment (`application/pdf`) |
-| `POST` | `/exports/docx` | Same JSON payload as PDF export | Editable Word attachment (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) |
+Generates a DOCX document.
 
-The frontend validates successful JSON response shapes before using them. Brief, artifact, and export operations reverify supplied analysis against the original description; export endpoints return binary attachments rather than the JSON success envelope. The frontend must send the original request and complete analysis object. Export dependencies are installed with the backend requirements command above.
+Request and response fields are defined by the backend implementation. Refer to the Flask route handlers and schemas for the exact payload structures.
 
-## Testing
+---
 
-From Windows CMD, run the focused export tests with `npm test -- --run src/pages/BriefPage.test.tsx src/services/documentExportApi.test.ts` from `frontend` and `py -m pytest tests\test_document_exports.py` from `backend`. Run all frontend tests with `npm test -- --run`, the TypeScript/Vite production build with `npm run build`, and all backend tests with `py -m pytest`. Backend tests mock the LLM service and do not make paid provider calls. No test command or production build is run by the deployment configuration.
+## 12. AI Analysis and Validation
 
-## Deployment preparation
+BriefReady uses Google Gemini to interpret natural-language project descriptions.
 
-No live service has been deployed. Test the deployment settings in staging and confirm provider, platform request-timeout, billing, and data-processing policies before launch.
+The AI analysis workflow is designed to produce structured information rather than simply returning a general text summary.
 
-### Frontend on Vercel
+### Analysis Process
 
-1. Import the repository into Vercel and set the project **Root Directory** to `frontend`.
-2. Select the Vite framework preset, build command `npm run build`, and output directory `dist`.
-3. Set `VITE_API_BASE_URL` in the Vercel project's build environment to the Render API origin plus `/api`, for example `https://briefready-api.onrender.com/api`. This is a public endpoint, not a credential.
-4. `frontend/vercel.json` rewrites application routes to the Vite entry point so React Router routes such as `/results` and `/brief` can be loaded directly.
-5. Redeploy after changing the environment variable because Vite embeds it at build time.
+**1. Natural-Language Input**
 
-### Backend on Render
+The user provides a project description containing the project's goals, requirements, constraints, and unresolved decisions.
 
-1. Connect the repository to Render and use the root `render.yaml` blueprint. It configures the `backend` root directory, health check, disabled automatic deploys, and a Gunicorn production start command.
-2. Set `FRONTEND_ORIGINS` in the Render service environment to the exact deployed Vercel origin (scheme and host only, no path). Flask-CORS uses this configured allowlist for `/api/*`.
-3. Set `LLM_PROVIDER`, `LLM_API_KEY`, and `LLM_MODEL` in Render's environment settings. Set `LLM_BASE_URL` only for an OpenAI-compatible provider. Do not add credentials to the repository or Vercel.
-4. Keep `APP_ENV=production` and `FLASK_DEBUG=false`. The Render start command binds Gunicorn to the platform-provided `PORT`; do not use `py run.py` as the production server.
-5. The blueprint sets `LLM_TIMEOUT_SECONDS=60` and Gunicorn's worker timeout to 120 seconds. Check the current Render request limits and provider latency for your plan; the synchronous analysis endpoint must finish within the platform's request window.
-6. Confirm `GET /api/health` succeeds, then validate real analysis only with an approved provider configuration and non-sensitive test request.
+**2. AI Processing**
 
-The `render.yaml` uses `sync: false` for operator-supplied values, so no secrets are committed. The example environment files are for local development; production secrets belong in the hosting provider's environment settings. `FRONTEND_ORIGINS` must be changed from localhost for deployment.
+The backend sends the description to the configured Gemini model through the LLM dispatcher and Gemini provider.
 
-### Current scope and limitations
+**3. Structured Response Generation**
 
-Analysis, its generated brief, checklist, and clarification questions are kept in application state only and disappear when the browser session is reloaded or closed. Brief edits, checklist completion and user-added entries, and question resolution and notes are not persisted. Evidence is checked for traceability and basic lexical support, but not full semantic correctness. The contradiction detector recognizes only a limited set of explicit date, quantity, and opposing-instruction patterns. Model output can still be factually or semantically wrong, so review findings and confirm them with the client. Project titles, objectives, milestones, and acceptance criteria remain `To be confirmed` unless supported analysis provides them; this phase does not infer those details. The system does not include authentication or project history. Backend direct dependencies currently use version ranges and are not represented in a hash-pinned lock file; resolve and review a complete lock before production release.
+The model is instructed to generate information following a defined analysis response schema.
+
+**4. Response Extraction and Normalisation**
+
+The backend extracts the generated response and normalises supported response structures and values.
+
+**5. Schema Validation**
+
+The response is checked against the expected structure. Missing required fields, invalid values, and unexpected structures are handled through validation.
+
+**6. Evidence Verification**
+
+Extracted requirements are checked against the original project description to improve traceability and reduce unsupported assumptions.
+
+**7. Contradiction and Relationship Analysis**
+
+Potential conflicts and relationships between requirements are identified.
+
+**8. Frontend Presentation**
+
+Validated results are returned to the frontend for review and further interaction.
+
+### Reliability Considerations
+
+AI-generated responses can be incomplete or inconsistent. BriefReady therefore uses structured response handling, validation, and evidence checks to improve reliability.
+
+The system does not guarantee that every AI-generated requirement is correct. Users should review important requirements before using them for actual development decisions.
+
+---
+
+## 13. Testing and Quality Assurance
+
+BriefReady uses automated testing to validate frontend and backend behaviour.
+
+### Backend Testing
+
+The backend uses pytest.
+
+Testing areas include:
+
+- Flask API routes.
+- Analysis service behaviour.
+- Gemini provider integration.
+- Response extraction and normalisation.
+- Structured schema validation.
+- Missing and invalid response fields.
+- Malformed JSON handling.
+- Evidence verification.
+- Error handling.
+
+### Frontend Testing
+
+The frontend uses Vitest.
+
+Testing areas include:
+
+- API service behaviour.
+- Frontend error handling.
+- Application service logic.
+- Expected response handling.
+
+### Integration and Deployment Testing
+
+Additional checks have included:
+
+- Backend health endpoint checks.
+- Production API connectivity.
+- CORS preflight requests.
+- API validation responses.
+- Production analysis requests.
+- Cold-start timeout investigation.
+
+### Previously Recorded Test Results
+
+| Test Area | Previously Recorded Result |
+|---|---:|
+| Backend pytest | 180 passed |
+| Frontend Vitest | 67 passed |
+| Frontend production build | Successful |
+
+These are previously recorded local results, not a claim that tests have been rerun against every current deployment.
+
+Production AI analysis must be tested separately because successful local tests do not guarantee successful production operation.
+
+---
+
+## 14. Deployment
+
+BriefReady uses separate hosting services for the frontend and backend.
+
+### Frontend Deployment — Vercel
+
+Production URL:
+
+https://brief-ready-eta.vercel.app/
+
+The React application is deployed on Vercel.
+
+Configure the frontend environment variable:
+
+```env
+VITE_API_BASE_URL=https://briefready-uivz.onrender.com/api
+```
+
+This allows the frontend to communicate with the deployed backend.
+
+### Backend Deployment — Render
+
+Production URL:
+
+https://briefready-uivz.onrender.com
+
+The Flask backend is deployed on Render.
+
+Configure backend environment variables, including:
+
+```env
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.5-flash-lite
+LLM_API_KEY=your_gemini_api_key
+FLASK_DEBUG=false
+FRONTEND_ORIGINS=https://brief-ready-eta.vercel.app
+```
+
+Use the actual production configuration and never publish secret values.
+
+### Deployment Considerations
+
+- The frontend API URL must point to the production backend.
+- The backend CORS configuration must allow the deployed frontend origin.
+- Gemini credentials must remain on the backend.
+- Frontend environment changes require a new Vite production build and deployment.
+- Render free-tier services may experience cold starts, which can increase initial response times.
+
+---
+
+## 15. Limitations
+
+The current implementation has the following known limitations:
+
+- Project information is maintained in frontend application state rather than persistent database-backed storage.
+- Project data may be lost when the page is fully reloaded.
+- User authentication and account management are not currently implemented.
+- Persistent project history is not available.
+- AI analysis depends on the availability and behaviour of the external Gemini API.
+- AI-generated results require user review.
+- Production reliability must be verified independently of local testing.
+
+The production Gemini response-format issue observed during the latest testing must be resolved and verified before claiming that the complete AI analysis workflow is operational.
+
+---
+
+## 16. Future Roadmap
+
+### 1. Production AI Reliability and Monitoring
+
+Complete production verification of the Gemini analysis pipeline.
+
+Planned work:
+- Improve production error monitoring.
+- Test different project description complexities.
+- Improve recovery from invalid AI responses.
+- Monitor API availability and response times.
+
+**Beneficiaries:** All BriefReady users.
+
+### 2. User Accounts and Persistent Project Storage
+
+Introduce authentication and database-backed storage.
+
+Planned work:
+- User registration and login.
+- Save and reopen projects.
+- Maintain project history.
+- Continue editing previously generated briefs.
+
+**Beneficiaries:** Students, freelancers, project managers, and development teams.
+
+### 3. Team Collaboration
+
+Introduce collaborative project review.
+
+Planned work:
+- Multiple project participants.
+- Comments and feedback on requirements.
+- Requirement approval workflows.
+- Change tracking.
+
+**Beneficiaries:** Clients, developers, and project coordinators.
+
+### 4. Advanced Requirement Management
+
+Extend requirement tracking.
+
+Planned work:
+- Requirement priority management.
+- Requirement ownership.
+- Status tracking.
+- Stronger requirement-to-deliverable traceability.
+
+**Beneficiaries:** Project managers and software development teams.
+
+### 5. Additional Exports and Integrations
+
+Improve document and workflow interoperability.
+
+Planned work:
+- Additional document export formats.
+- Customisable project brief templates.
+- Project-management tool integrations.
+- Improved sharing and collaboration options.
+
+**Beneficiaries:** Teams that use existing project-management platforms.
+
+---
+
+## 17. Contributing
+
+Contributions and suggestions that improve BriefReady are welcome.
+
+A general contribution workflow:
+
+1. Fork the repository.
+2. Create a feature branch.
+3. Implement your changes.
+4. Add appropriate tests.
+5. Verify the application locally.
+6. Submit a pull request describing your changes.
+
+Please ensure that no API keys, credentials, or private environment files are included in contributions.
+
+---
+
+## 18. License
+
+No license is specified in this documentation. Refer to the repository's LICENSE file, if available, for the applicable licensing terms.
+
+---
+
+**BriefReady — Making project requirements clearer, more structured, and easier to act upon.**
